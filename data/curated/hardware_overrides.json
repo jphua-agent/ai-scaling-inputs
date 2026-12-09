@@ -1,0 +1,27 @@
+{
+  "_comment": "Transparent data-quality overrides for known upstream CSV anomalies or on-chip SRAM vs. off-chip HBM distinctions in ml_hardware.csv.",
+  "overrides": {
+    "Tesla D1 Dojo": {
+      "category": "ASIC / Other",
+      "sram_only": true,
+      "note": "Reclassified from GPU to ASIC/Other; 10 TB/s reflects on-chip SRAM bandwidth rather than off-chip HBM."
+    },
+    "GroqChip LPU v1": {
+      "category": "ASIC / Other",
+      "sram_only": true,
+      "note": "On-chip SRAM architecture (230 MB, 80 TB/s); excluded from off-chip HBM bandwidth envelope."
+    },
+    "MetaX MXC500 (OAM)": {
+      "bw_tbs": 1.8,
+      "note": "Corrected likely 10x unit entry in upstream CSV (18 TB/s -> 1.8 TB/s HBM2e for 64 GB board)."
+    },
+    "MetaX MXC500 (PCIe)": {
+      "bw_tbs": 1.8,
+      "note": "Corrected likely 10x unit entry in upstream CSV (18 TB/s -> 1.8 TB/s HBM2e for 64 GB board)."
+    },
+    "AMD Radeon Instinct MI308X": {
+      "bw_tbs": 4.0,
+      "note": "Corrected upstream outlier (10.3 TB/s -> ~4.0 TB/s export-constrained HBM3 variant of MI300X)."
+    }
+  }
+}

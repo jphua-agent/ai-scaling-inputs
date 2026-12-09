@@ -1,0 +1,9 @@
+quarter,start_date,end_date,manufacturer,chip_type,units_median,h100e_median,h100e_p5,h100e_p95,cost_usd_est,is_backfill,notes
+2020 Q1,2020-01-01,2020-03-31,Nvidia,V100 / T4 (backfill),95000,10450,6500,15500,980000000,true,Derived from NVIDIA Q1 FY21 Data Center revenue (~$1.14B pre-Mellanox) assuming ~86% compute share and blended V100/T4 ASP & H100e conversion (~0.11 H100e/unit)
+2020 Q2,2020-04-01,2020-06-30,Nvidia,V100 / A100 ramp (backfill),105000,16800,10500,25000,1260000000,true,Derived from NVIDIA Q2 FY21 Data Center revenue (~$1.75B incl. Mellanox ~30% networking) with initial A100 ramp (~0.16 H100e blended)
+2020 Q3,2020-07-01,2020-09-30,Nvidia,A100 / V100 (backfill),115000,23000,14500,34000,1380000000,true,Derived from NVIDIA Q3 FY21 Data Center revenue ($1.90B; ~73% compute share) with growing A100 mix (~0.20 H100e blended)
+2020 Q4,2020-10-01,2020-12-31,Nvidia,A100 / V100 (backfill),120000,27600,17500,41000,1420000000,true,Derived from NVIDIA Q4 FY21 Data Center revenue ($1.90B; ~75% compute share) with A100 share rising (~0.23 H100e blended)
+2021 Q1,2021-01-01,2021-03-31,Nvidia,A100 (backfill),130000,33800,22000,50000,1560000000,true,Derived from NVIDIA Q1 FY22 Data Center revenue ($2.05B; ~76% compute share) primarily A100 (~0.26 H100e blended)
+2021 Q2,2021-04-01,2021-06-30,Nvidia,A100 (backfill),150000,42000,27500,62000,1820000000,true,Derived from NVIDIA Q2 FY22 Data Center revenue ($2.37B; ~77% compute share) primarily A100 (~0.28 H100e blended)
+2021 Q3,2021-07-01,2021-09-30,Nvidia,A100 (backfill),180000,54000,36000,79000,2250000000,true,Derived from NVIDIA Q3 FY22 Data Center revenue ($2.94B; ~77% compute share) primarily A100 (~0.30 H100e blended)
+2021 Q4,2021-10-01,2021-12-31,Nvidia,A100 (backfill),200000,62000,41000,91000,2540000000,true,Derived from NVIDIA Q4 FY22 Data Center revenue ($3.26B; ~78% compute share) bridging seamlessly into Epoch AI Q1 2022 A100 series (~212k units)

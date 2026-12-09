@@ -1,0 +1,40 @@
+name: Refresh AI Scaling Datasets
+
+on:
+  schedule:
+    # Run every Monday at 12:00 UTC
+    - cron: "0 12 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch raw datasets from Epoch AI and FRED
+        run: python3 pipeline/fetch.py
+
+      - name: Normalize datasets and rebuild dashboard payload
+        run: python3 pipeline/build_dataset.py
+
+      - name: Commit updated processed datasets
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/processed/dashboard_data.json dashboard/data.js
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(data): refresh AI scaling inputs ($(date -u +%Y-%m-%d))"
+            git push
+          else
+            echo "No dataset changes detected."
+          fi
