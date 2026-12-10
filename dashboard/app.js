@@ -18,6 +18,8 @@
     bwScope: "gpu",
     gdpMode: "growth",
     macroCompareMode: "pct_gdp",
+    lpMode: "index",
+    tfpMode: "index",
   };
 
   let DATA = null;
@@ -1066,23 +1068,17 @@
 
   function renderMacroKPIs() {
     const we = DATA.world_economy;
+    const pr = DATA.productivity;
     if (!we) return;
     const s = we.summary;
-    const latestIdx = we.indexed_vs_2020[we.indexed_vs_2020.length - 1];
+    const ps = pr ? pr.summary : null;
     const cards = [
       {
         href: "#panel-world-gdp",
         label: `World Real GDP (${s.latest_actual_year})`,
         value: `+${s.latest_actual_ppp_growth_pct.toFixed(1)}% PPP`,
-        sub: `+${s.latest_actual_mer_growth_pct.toFixed(2)}% MER (World Bank)`,
+        sub: `+${s.latest_actual_mer_growth_pct.toFixed(2)}% MER · 2026 est +${s.latest_ppp_growth_pct}%`,
         rate: `$${s.latest_actual_nominal_gdp_t.toFixed(1)}T`,
-      },
-      {
-        href: "#panel-world-gdp",
-        label: `IMF WEO ${s.latest_year} Outlook`,
-        value: `+${s.latest_ppp_growth_pct.toFixed(1)}% PPP`,
-        sub: "October 2026 WEO projection",
-        rate: `${s.cumulative_real_gdp_multiple.toFixed(2)}× vs 2020`,
       },
       {
         href: "#panel-ai-vs-gdp",
@@ -1091,13 +1087,24 @@
         sub: `${(s.latest_ai_spend_pct_gdp * 100).toFixed(1)} bps (2026 H1 ann.)`,
         rate: "~41× vs 2020",
       },
-      {
-        href: "#panel-ai-vs-gdp",
-        label: "2020→2026 Scaling Gap",
-        value: `${fmtCompact(latestIdx.frontier_compute)}× vs ${latestIdx.world_real_gdp.toFixed(2)}×`,
-        sub: "Frontier FLOP vs World Real GDP",
-        rate: `${latestIdx.ai_chip_spend.toFixed(0)}× chip $`,
-      },
+      ...(ps
+        ? [
+            {
+              href: "#panel-labor-prod",
+              label: `US Labor Productivity (${ps.latest_us_quarter})`,
+              value: `${ps.latest_us_lp_index.toFixed(1)}`,
+              sub: `Global ${ps.latest_global_year}: $${(ps.latest_global_gdp_per_worker / 1000).toFixed(1)}K/worker`,
+              rate: `${ps.latest_us_lp_yoy_pct > 0 ? "+" : ""}${ps.latest_us_lp_yoy_pct.toFixed(2)}% YoY`,
+            },
+            {
+              href: "#panel-tfp",
+              label: `US Util-Adj TFP (${ps.latest_us_quarter})`,
+              value: `${ps.latest_us_tfp_util_index.toFixed(1)}`,
+              sub: `Raw TFP: ${ps.latest_us_tfp_index.toFixed(1)} (${ps.latest_us_tfp_yoy_pct > 0 ? "+" : ""}${ps.latest_us_tfp_yoy_pct}%)`,
+              rate: `${ps.latest_us_tfp_util_yoy_pct > 0 ? "+" : ""}${ps.latest_us_tfp_util_yoy_pct.toFixed(2)}% YoY`,
+            },
+          ]
+        : []),
     ];
     const grid = document.getElementById("macro-kpi-grid");
     grid.innerHTML = cards
@@ -1569,6 +1576,361 @@
         { label: "World Real GDP (MER)", color: cssVar("--c-slate"), kind: "line" },
       ]);
     }
+
+    if (DATA.productivity) {
+      renderProductivityPanels();
+    }
+  }
+
+  function renderSignedLineChart(container, xMin, xMax, seriesList, yFormatter, zeroLine) {
+    container.innerHTML = "";
+    const W = 620;
+    const H = 300;
+    const margin = { top: 18, right: 102, bottom: 34, left: 56 };
+    const plotW = W - margin.left - margin.right;
+    const plotH = H - margin.top - margin.bottom;
+
+    const ys = seriesList.flatMap((s) => s.points.map((p) => p.y)).filter((v) => v != null && isFinite(v));
+    if (!ys.length) return;
+    let minY = Math.min(...ys);
+    let maxY = Math.max(...ys);
+    if (zeroLine) {
+      minY = Math.min(minY, -0.5);
+      maxY = Math.max(maxY, 1.0);
+    }
+    const pad = Math.max((maxY - minY) * 0.12, 0.5);
+    minY -= pad;
+    maxY += pad;
+
+    const rawStep = (maxY - minY) / 5;
+    const mag = Math.pow(10, Math.floor(Math.log10(Math.max(rawStep, 1e-6))));
+    const norm = rawStep / mag;
+    const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;
+    const tickStart = Math.ceil(minY / step) * step;
+    const ticks = [];
+    for (let t = tickStart; t <= maxY + step * 0.01; t += step) {
+      ticks.push(Math.round(t * 1000) / 1000);
+    }
+
+    const xScale = (x) => margin.left + ((x - xMin) / Math.max(0.1, xMax - xMin)) * plotW;
+    const yScale = (y) => margin.top + plotH * (1 - (y - minY) / (maxY - minY));
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart-svg", role: "img" });
+    for (const t of ticks) {
+      const py = yScale(t);
+      if (py < margin.top - 4 || py > margin.top + plotH + 4) continue;
+      svg.appendChild(
+        svgEl("line", {
+          x1: margin.left,
+          x2: W - margin.right,
+          y1: py,
+          y2: py,
+          class: zeroLine && Math.abs(t) < 1e-6 ? "svg-axis" : "svg-grid",
+        })
+      );
+      svg.appendChild(
+        svgEl("text", { x: margin.left - 8, y: py + 3.5, "text-anchor": "end", class: "svg-axis-label" }, yFormatter(t))
+      );
+    }
+    for (let yr = Math.ceil(xMin); yr <= Math.floor(xMax); yr++) {
+      const px = xScale(yr);
+      svg.appendChild(svgEl("line", { x1: px, x2: px, y1: margin.top, y2: margin.top + plotH, class: "svg-grid" }));
+      svg.appendChild(svgEl("text", { x: px, y: H - 12, "text-anchor": "middle", class: "svg-axis-label" }, String(yr)));
+    }
+    svg.appendChild(svgEl("line", { x1: margin.left, x2: W - margin.right, y1: margin.top + plotH, y2: margin.top + plotH, class: "svg-axis" }));
+    svg.appendChild(svgEl("line", { x1: margin.left, x2: margin.left, y1: margin.top, y2: margin.top + plotH, class: "svg-axis" }));
+
+    const endLabelYs = [];
+    for (const s of seriesList) {
+      const valid = s.points.filter((p) => p.y != null && isFinite(p.y));
+      if (valid.length < 2) continue;
+      svg.appendChild(
+        svgEl("polyline", {
+          points: valid.map((p) => `${xScale(p.x).toFixed(1)},${yScale(p.y).toFixed(1)}`).join(" "),
+          fill: "none",
+          stroke: s.color,
+          "stroke-width": s.width || 2.0,
+          "stroke-dasharray": s.dashed ? "5 3" : null,
+        })
+      );
+      for (const p of valid) {
+        const c = svgEl("circle", {
+          cx: xScale(p.x).toFixed(1),
+          cy: yScale(p.y).toFixed(1),
+          r: s.radius || 3.2,
+          fill: s.hollow ? cssVar("--surface") : s.color,
+          stroke: s.color,
+          "stroke-width": 1.5,
+          class: "svg-point",
+        });
+        c.addEventListener("mouseenter", (e) => showTooltip(e, p.title, p.tooltipRows, p.note));
+        c.addEventListener("mousemove", moveTooltip);
+        c.addEventListener("mouseleave", hideTooltip);
+        svg.appendChild(c);
+      }
+      const last = valid[valid.length - 1];
+      let ly = yScale(last.y) + 3.5;
+      while (endLabelYs.some((prev) => Math.abs(prev - ly) < 13)) {
+        ly += 13;
+      }
+      endLabelYs.push(ly);
+      svg.appendChild(
+        svgEl(
+          "text",
+          {
+            x: (xScale(last.x) + 7).toFixed(1),
+            y: Math.min(margin.top + plotH - 2, Math.max(margin.top + 10, ly)).toFixed(1),
+            class: "svg-annotation",
+            fill: s.color,
+          },
+          s.endLabel(last.y)
+        )
+      );
+    }
+    container.appendChild(svg);
+  }
+
+  function renderProductivityPanels() {
+    const pr = DATA.productivity;
+    const usQ = pr.us_quarterly;
+    const glA = pr.global_annual;
+    const ps = pr.summary;
+
+    // Panel 9: Labor Productivity (US Quarterly Output/Hr & Global Annual Output/Worker)
+    if (state.lpMode === "index") {
+      document.getElementById("stats-labor-prod").innerHTML = `
+        <span>US ${ps.latest_us_quarter}: <strong>${ps.latest_us_lp_index.toFixed(1)}</strong> (${pr.trend_us_lp ? `+${pr.trend_us_lp.cagr_pct}%/yr` : "—"})</span>
+        <span>Global ${ps.latest_global_year}: <strong>${ps.latest_global_lp_index.toFixed(1)}</strong> ($${(ps.latest_global_gdp_per_worker / 1000).toFixed(1)}K/worker)</span>
+      `;
+      renderSignedLineChart(
+        document.getElementById("chart-labor-prod"),
+        2020,
+        2027,
+        [
+          {
+            label: "US Output / Hour",
+            color: cssVar("--c-primary"),
+            radius: 2.8,
+            endLabel: (v) => `US ${v.toFixed(1)}`,
+            points: usQ.map((r) => ({
+              x: r.year,
+              y: r.us_lp_index,
+              title: `US Business Labor Productivity (${r.quarter})`,
+              tooltipRows: [
+                ["Index (2019 Q4 = 100)", r.us_lp_index.toFixed(2)],
+                ["4-Qtr YoY Growth", r.us_lp_yoy_pct != null ? `${r.us_lp_yoy_pct > 0 ? "+" : ""}${r.us_lp_yoy_pct}%` : "—"],
+                ["Quarterly Ann. dLP", `${r.dLP_ann_pct > 0 ? "+" : ""}${r.dLP_ann_pct}%`],
+              ],
+              note: "San Francisco Fed (Fernald) US business-sector growth accounting.",
+            })),
+          },
+          {
+            label: "Global Output / Worker",
+            color: cssVar("--c-secondary"),
+            dashed: true,
+            radius: 4.2,
+            endLabel: (v) => `Global ${v.toFixed(1)}`,
+            points: glA.map((r) => ({
+              x: r.year_mid,
+              y: r.global_lp_index_2019,
+              title: `Global GDP per Worker (${r.year})`,
+              tooltipRows: [
+                ["Index (2019 = 100)", r.global_lp_index_2019.toFixed(2)],
+                ["GDP / Worker (2021 PPP $)", `$${r.gdp_per_worker_2021_ppp_usd.toLocaleString()}`],
+                ["Annual YoY Growth", `${r.global_lp_yoy_pct > 0 ? "+" : ""}${r.global_lp_yoy_pct}%`],
+              ],
+              note: r.source,
+            })),
+          },
+        ],
+        (v) => v.toFixed(0),
+        false
+      );
+      renderLegend(document.getElementById("legend-labor-prod"), [
+        { label: "US Business Output / Hour (FRBSF, 2019 Q4=100)", color: cssVar("--c-primary"), kind: "line" },
+        { label: "Global GDP / Employed Worker (World Bank PPP, 2019=100)", color: cssVar("--c-secondary"), kind: "line" },
+      ]);
+    } else {
+      document.getElementById("stats-labor-prod").innerHTML = `
+        <span>US ${ps.latest_us_quarter}: <strong>${ps.latest_us_lp_yoy_pct > 0 ? "+" : ""}${ps.latest_us_lp_yoy_pct}% YoY</strong></span>
+        <span>Global ${ps.latest_global_year}: <strong>${ps.latest_global_lp_yoy_pct > 0 ? "+" : ""}${ps.latest_global_lp_yoy_pct}% YoY</strong></span>
+      `;
+      renderSignedLineChart(
+        document.getElementById("chart-labor-prod"),
+        2020,
+        2027,
+        [
+          {
+            label: "US LP YoY %",
+            color: cssVar("--c-primary"),
+            radius: 2.8,
+            endLabel: (v) => `US ${v > 0 ? "+" : ""}${v.toFixed(1)}%`,
+            points: usQ.map((r) => ({
+              x: r.year,
+              y: r.us_lp_yoy_pct,
+              title: `US Labor Productivity YoY (${r.quarter})`,
+              tooltipRows: [
+                ["4-Qtr YoY Growth", `${r.us_lp_yoy_pct > 0 ? "+" : ""}${r.us_lp_yoy_pct}%`],
+                ["Quarterly Ann. dLP", `${r.dLP_ann_pct > 0 ? "+" : ""}${r.dLP_ann_pct}%`],
+                ["Index (2019 Q4=100)", r.us_lp_index.toFixed(1)],
+              ],
+              note: "4-quarter log-cumulated percent change from FRBSF Fernald data.",
+            })),
+          },
+          {
+            label: "Global LP YoY %",
+            color: cssVar("--c-secondary"),
+            dashed: true,
+            radius: 4.2,
+            endLabel: (v) => `Global +${v.toFixed(1)}%`,
+            points: glA.map((r) => ({
+              x: r.year_mid,
+              y: r.global_lp_yoy_pct,
+              title: `Global Output / Worker YoY (${r.year})`,
+              tooltipRows: [
+                ["Annual YoY Growth", `${r.global_lp_yoy_pct > 0 ? "+" : ""}${r.global_lp_yoy_pct}%`],
+                ["GDP / Worker (2021 PPP $)", `$${r.gdp_per_worker_2021_ppp_usd.toLocaleString()}`],
+              ],
+              note: r.source,
+            })),
+          },
+        ],
+        (v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`,
+        true
+      );
+      renderLegend(document.getElementById("legend-labor-prod"), [
+        { label: "US Output / Hour (4-Qtr YoY %)", color: cssVar("--c-primary"), kind: "line" },
+        { label: "Global GDP / Employed Worker (Annual YoY %)", color: cssVar("--c-secondary"), kind: "line" },
+      ]);
+    }
+
+    // Panel 10: Total Factor Productivity (US Labor Prod vs Raw TFP vs Utilization-Adjusted TFP)
+    if (state.tfpMode === "index") {
+      document.getElementById("stats-tfp").innerHTML = `
+        <span>LP: <strong>${ps.latest_us_lp_index.toFixed(1)}</strong></span>
+        <span>Raw TFP: <strong>${ps.latest_us_tfp_index.toFixed(1)}</strong></span>
+        <span>Util-Adj TFP: <strong>${ps.latest_us_tfp_util_index.toFixed(1)}</strong> (${pr.trend_us_tfp_util ? `+${pr.trend_us_tfp_util.cagr_pct}%/yr` : "—"})</span>
+      `;
+      renderSignedLineChart(
+        document.getElementById("chart-tfp"),
+        2020,
+        2027,
+        [
+          {
+            label: "US Labor Productivity",
+            color: cssVar("--c-slate"),
+            dashed: true,
+            radius: 2.5,
+            endLabel: (v) => `LP ${v.toFixed(1)}`,
+            points: usQ.map((r) => ({
+              x: r.year,
+              y: r.us_lp_index,
+              title: `US Business Productivity (${r.quarter})`,
+              tooltipRows: [
+                ["Labor Productivity", r.us_lp_index.toFixed(2)],
+                ["Raw TFP", r.us_tfp_index.toFixed(2)],
+                ["Util-Adjusted TFP", r.us_tfp_util_index.toFixed(2)],
+                ...(r.cap_deepening_contrib_pct != null ? [["Capital deepening (ann.)", `${r.cap_deepening_contrib_pct > 0 ? "+" : ""}${r.cap_deepening_contrib_pct}%`]] : []),
+              ],
+              note: "Gap between LP and TFP reflects capital deepening (incl. AI capex) & labor quality.",
+            })),
+          },
+          {
+            label: "Raw TFP",
+            color: cssVar("--c-amber"),
+            radius: 2.8,
+            endLabel: (v) => `TFP ${v.toFixed(1)}`,
+            points: usQ.map((r) => ({
+              x: r.year,
+              y: r.us_tfp_index,
+              title: `US Raw TFP (${r.quarter})`,
+              tooltipRows: [
+                ["Raw TFP Index", r.us_tfp_index.toFixed(2)],
+                ["4-Qtr YoY", `${r.us_tfp_yoy_pct > 0 ? "+" : ""}${r.us_tfp_yoy_pct}%`],
+                ["Util-Adj TFP Index", r.us_tfp_util_index.toFixed(2)],
+              ],
+              note: "Unadjusted Solow residual (includes cyclical utilization swings).",
+            })),
+          },
+          {
+            label: "Util-Adjusted TFP",
+            color: cssVar("--c-crimson"),
+            width: 2.3,
+            radius: 3.1,
+            endLabel: (v) => `Util-TFP ${v.toFixed(1)}`,
+            points: usQ.map((r) => ({
+              x: r.year,
+              y: r.us_tfp_util_index,
+              title: `US Utilization-Adjusted TFP (${r.quarter})`,
+              tooltipRows: [
+                ["Util-Adj TFP Index", r.us_tfp_util_index.toFixed(2)],
+                ["4-Qtr YoY", `${r.us_tfp_util_yoy_pct > 0 ? "+" : ""}${r.us_tfp_util_yoy_pct}%`],
+                ["Quarterly Ann. dTFP_util", `${r.dtfp_util_ann_pct > 0 ? "+" : ""}${r.dtfp_util_ann_pct}%`],
+              ],
+              note: "Fernald utilization-adjusted TFP — strips out cyclical effort & capacity utilization.",
+            })),
+          },
+        ],
+        (v) => v.toFixed(0),
+        false
+      );
+      renderLegend(document.getElementById("legend-tfp"), [
+        { label: "US Labor Productivity (LP)", color: cssVar("--c-slate"), kind: "line" },
+        { label: "US Raw TFP", color: cssVar("--c-amber"), kind: "line" },
+        { label: "US Utilization-Adjusted TFP (pure tech efficiency)", color: cssVar("--c-crimson"), kind: "line" },
+      ]);
+    } else {
+      document.getElementById("stats-tfp").innerHTML = `
+        <span>${ps.latest_us_quarter} Raw TFP: <strong>${ps.latest_us_tfp_yoy_pct > 0 ? "+" : ""}${ps.latest_us_tfp_yoy_pct}% YoY</strong></span>
+        <span>Util-Adj TFP: <strong>${ps.latest_us_tfp_util_yoy_pct > 0 ? "+" : ""}${ps.latest_us_tfp_util_yoy_pct}% YoY</strong></span>
+      `;
+      renderSignedLineChart(
+        document.getElementById("chart-tfp"),
+        2020,
+        2027,
+        [
+          {
+            label: "Raw TFP YoY %",
+            color: cssVar("--c-amber"),
+            radius: 2.8,
+            endLabel: (v) => `Raw ${v > 0 ? "+" : ""}${v.toFixed(1)}%`,
+            points: usQ.map((r) => ({
+              x: r.year,
+              y: r.us_tfp_yoy_pct,
+              title: `US Raw TFP 4-Qtr YoY (${r.quarter})`,
+              tooltipRows: [
+                ["Raw TFP 4-Qtr YoY", `${r.us_tfp_yoy_pct > 0 ? "+" : ""}${r.us_tfp_yoy_pct}%`],
+                ["Util-Adj TFP 4-Qtr YoY", `${r.us_tfp_util_yoy_pct > 0 ? "+" : ""}${r.us_tfp_util_yoy_pct}%`],
+                ["Labor Productivity YoY", `${r.us_lp_yoy_pct > 0 ? "+" : ""}${r.us_lp_yoy_pct}%`],
+              ],
+            })),
+          },
+          {
+            label: "Util-Adj TFP YoY %",
+            color: cssVar("--c-crimson"),
+            width: 2.3,
+            radius: 3.1,
+            endLabel: (v) => `Util ${v > 0 ? "+" : ""}${v.toFixed(1)}%`,
+            points: usQ.map((r) => ({
+              x: r.year,
+              y: r.us_tfp_util_yoy_pct,
+              title: `US Utilization-Adjusted TFP YoY (${r.quarter})`,
+              tooltipRows: [
+                ["Util-Adj TFP 4-Qtr YoY", `${r.us_tfp_util_yoy_pct > 0 ? "+" : ""}${r.us_tfp_util_yoy_pct}%`],
+                ["Quarterly Ann. dTFP_util", `${r.dtfp_util_ann_pct > 0 ? "+" : ""}${r.dtfp_util_ann_pct}%`],
+                ["Raw TFP 4-Qtr YoY", `${r.us_tfp_yoy_pct > 0 ? "+" : ""}${r.us_tfp_yoy_pct}%`],
+              ],
+            })),
+          },
+        ],
+        (v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`,
+        true
+      );
+      renderLegend(document.getElementById("legend-tfp"), [
+        { label: "US Raw TFP (4-Qtr YoY %)", color: cssVar("--c-amber"), kind: "line" },
+        { label: "US Utilization-Adjusted TFP (4-Qtr YoY %)", color: cssVar("--c-crimson"), kind: "line" },
+      ]);
+    }
   }
 
   // Export panel dataset as CSV
@@ -1590,7 +1952,8 @@
         state.macroCompareMode === "pct_gdp"
           ? DATA.world_economy.annual
           : DATA.world_economy.indexed_vs_2020;
-    }
+    } else if (sectionKey === "productivity_global") rows = DATA.productivity.global_annual;
+    else if (sectionKey === "productivity_us") rows = DATA.productivity.us_quarterly;
 
     if (!rows.length) return;
     const cols = Object.keys(rows[0]).filter((k) => typeof rows[0][k] !== "object" || rows[0][k] === null);
@@ -1620,8 +1983,9 @@
       "GPU energy efficiency, memory bandwidth & launch price-performance (2020–present)",
       "Quarterly new global AI chip compute shipped & sales-weighted perf/USD (2022–present)",
       "Inflation adjustment of all USD values to constant 2026 dollars",
-      "Annual World Real GDP growth (MER & PPP), per-capita growth & nominal GDP (2020–2025)",
+      "Annual World Real GDP growth (MER, PPP, per-capita), nominal GDP & global output per worker (2020–2025)",
       "2026 global real GDP projection (+3.1% PPP) extending the macro baseline through 2026",
+      "Quarterly US business-sector Labor Productivity, Raw TFP & Utilization-Adjusted TFP (2020 Q1–2026 Q3)",
       "Bridges 2020–2021 quarterly AI chip shipments prior to Epoch AI coverage",
     ];
     const tbody = document.getElementById("sources-tbody");

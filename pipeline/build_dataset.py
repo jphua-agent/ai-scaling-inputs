@@ -10,6 +10,8 @@ from __future__ import annotations
 import csv
 import json
 import math
+import xml.etree.ElementTree as ET
+import zipfile
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -915,6 +917,221 @@ def build_world_economy_dataset(
     }
 
 
+def _parse_frbsf_quarterly_tfp() -> list[dict[str, Any]]:
+    """Parse FRBSF Fernald quarterly_tfp.xlsx ('quarterly' tab) using pure Python stdlib."""
+    xlsx_path = RAW_DIR / "frbsf_quarterly_tfp.xlsx"
+    if not xlsx_path.exists():
+        return []
+    ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    try:
+        with zipfile.ZipFile(xlsx_path) as z:
+            ss: list[str] = []
+            if "xl/sharedStrings.xml" in z.namelist():
+                sst = ET.fromstring(z.read("xl/sharedStrings.xml"))
+                for si in sst.findall("m:si", ns):
+                    ss.append("".join(t.text or "" for t in si.findall(".//m:t", ns)))
+            # Locate the 'quarterly' sheet path via workbook.xml
+            wb = ET.fromstring(z.read("xl/workbook.xml"))
+            sheet_idx = 2
+            for idx, s in enumerate(wb.findall(".//m:sheet", ns), start=1):
+                if s.attrib.get("name", "").strip().lower() == "quarterly":
+                    sheet_idx = idx
+                    break
+            sheet_xml = ET.fromstring(z.read(f"xl/worksheets/sheet{sheet_idx}.xml"))
+            rows: list[dict[str, str]] = []
+            for row in sheet_xml.findall(".//m:sheetData/m:row", ns):
+                vals: dict[str, str] = {}
+                for c in row.findall("m:c", ns):
+                    ref = "".join(ch for ch in c.attrib["r"] if ch.isalpha())
+                    t = c.attrib.get("t")
+                    v = c.find("m:v", ns)
+                    if v is None or v.text is None:
+                        continue
+                    vals[ref] = ss[int(v.text)] if t == "s" else v.text
+                if vals:
+                    rows.append(vals)
+    except (zipfile.BadZipFile, KeyError, ET.ParseError, OSError):
+        return []
+
+    # Locate header row containing 'date' and 'dtfp_util'
+    col_map: dict[str, str] = {}
+    header_idx = -1
+    for i, r in enumerate(rows[:10]):
+        if "date" in r.values() and "dtfp_util" in r.values():
+            col_map = {v.strip(): k for k, v in r.items()}
+            header_idx = i
+            break
+    if header_idx < 0:
+        return []
+
+    parsed: list[dict[str, Any]] = []
+    for r in rows[header_idx + 1 :]:
+        dt = (r.get(col_map["date"]) or "").strip()
+        if ":" not in dt or len(dt) < 7:
+            continue
+        yr_s, q_s = dt.split(":", 1)
+        if not yr_s.isdigit() or not q_s.upper().startswith("Q"):
+            continue
+        yr = int(yr_s)
+        if yr < 2019:
+            continue
+        q_num = int(q_s[1])
+        q_label = f"{yr} Q{q_num}"
+        d_lp = parse_float(r.get(col_map.get("dLP", "")))
+        d_tfp = parse_float(r.get(col_map.get("dtfp", "")))
+        d_tfp_util = parse_float(r.get(col_map.get("dtfp_util", "")))
+        d_k = parse_float(r.get(col_map.get("dk", "")))
+        d_hours = parse_float(r.get(col_map.get("dhours", "")))
+        alpha = parse_float(r.get(col_map.get("alpha", "")))
+        cap_deep = (
+            round(alpha * (d_k - d_hours), 2)
+            if (alpha is not None and d_k is not None and d_hours is not None)
+            else None
+        )
+        if d_lp is None and d_tfp is None:
+            continue
+        parsed.append(
+            {
+                "quarter": q_label,
+                "year": quarter_to_midpoint_year(q_label),
+                "cal_year": yr,
+                "dLP_ann_pct": round(d_lp, 2) if d_lp is not None else None,
+                "dtfp_ann_pct": round(d_tfp, 2) if d_tfp is not None else None,
+                "dtfp_util_ann_pct": round(d_tfp_util, 2) if d_tfp_util is not None else None,
+                "cap_deepening_contrib_pct": cap_deep,
+            }
+        )
+    return parsed
+
+
+def build_productivity_dataset() -> dict[str, Any]:
+    """Build Labor Productivity (US & Global) and Total Factor Productivity (FRBSF Fernald) dataset."""
+    # 1. US Quarterly Labor Productivity & TFP (FRBSF Fernald)
+    raw_q = _parse_frbsf_quarterly_tfp()
+    # Cumulate from 2019 Q4 = 100.0 using exp(rate / 400) since FRBSF rates are 400 * d(ln)
+    lp_idx = 100.0
+    tfp_idx = 100.0
+    util_idx = 100.0
+    # Anchor 2019 Q4 = 100 by running forward from 2019 Q1 and rebasing to 2019 Q4
+    temp_series: list[dict[str, Any]] = []
+    for row in raw_q:
+        if row["dLP_ann_pct"] is not None:
+            lp_idx *= math.exp(row["dLP_ann_pct"] / 400.0)
+        if row["dtfp_ann_pct"] is not None:
+            tfp_idx *= math.exp(row["dtfp_ann_pct"] / 400.0)
+        if row["dtfp_util_ann_pct"] is not None:
+            util_idx *= math.exp(row["dtfp_util_ann_pct"] / 400.0)
+        temp_series.append(
+            {
+                **row,
+                "_lp": lp_idx,
+                "_tfp": tfp_idx,
+                "_util": util_idx,
+            }
+        )
+
+    anchor = next((r for r in temp_series if r["quarter"] == "2019 Q4"), None)
+    base_lp = anchor["_lp"] if anchor else 100.0
+    base_tfp = anchor["_tfp"] if anchor else 100.0
+    base_util = anchor["_util"] if anchor else 100.0
+
+    for r in temp_series:
+        r["us_lp_index"] = round((r["_lp"] / base_lp) * 100.0, 2)
+        r["us_tfp_index"] = round((r["_tfp"] / base_tfp) * 100.0, 2)
+        r["us_tfp_util_index"] = round((r["_util"] / base_util) * 100.0, 2)
+
+    us_quarterly: list[dict[str, Any]] = []
+    for i, r in enumerate(temp_series):
+        if r["cal_year"] < MIN_YEAR:
+            continue
+        prev4 = temp_series[i - 4] if i >= 4 else None
+        us_quarterly.append(
+            {
+                "quarter": r["quarter"],
+                "year": r["year"],
+                "us_lp_index": r["us_lp_index"],
+                "us_tfp_index": r["us_tfp_index"],
+                "us_tfp_util_index": r["us_tfp_util_index"],
+                "us_lp_yoy_pct": round((r["_lp"] / prev4["_lp"] - 1.0) * 100.0, 2)
+                if prev4
+                else None,
+                "us_tfp_yoy_pct": round((r["_tfp"] / prev4["_tfp"] - 1.0) * 100.0, 2)
+                if prev4
+                else None,
+                "us_tfp_util_yoy_pct": round((r["_util"] / prev4["_util"] - 1.0) * 100.0, 2)
+                if prev4
+                else None,
+                "dLP_ann_pct": r["dLP_ann_pct"],
+                "dtfp_ann_pct": r["dtfp_ann_pct"],
+                "dtfp_util_ann_pct": r["dtfp_util_ann_pct"],
+                "cap_deepening_contrib_pct": r["cap_deepening_contrib_pct"],
+            }
+        )
+
+    # 2. Global Output per Employed Worker (World Bank SL.GDP.PCAP.EM.KD, constant 2021 PPP $)
+    curated_pw: dict[int, float] = {}
+    with open(CURATED_DIR / "wb_gdp_per_worker_fallback.csv", newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            val = parse_float(row["gdp_per_worker_2021_ppp_usd"])
+            if val:
+                curated_pw[int(row["year"])] = val
+
+    live_pw = _load_wb_indicator("wb_gdp_per_worker.json")
+    pw_by_yr = dict(curated_pw)
+    for yr, val in live_pw.items():
+        pw_by_yr[yr] = round(val, 1)
+
+    base_pw_2019 = pw_by_yr.get(2019) or pw_by_yr.get(MIN_YEAR) or 1.0
+    global_annual: list[dict[str, Any]] = []
+    for yr in sorted(y for y in pw_by_yr if y >= MIN_YEAR):
+        val = pw_by_yr[yr]
+        prev = pw_by_yr.get(yr - 1)
+        yoy = round((val / prev - 1.0) * 100.0, 2) if prev else None
+        global_annual.append(
+            {
+                "year": yr,
+                "year_mid": yr + 0.5,
+                "gdp_per_worker_2021_ppp_usd": round(val, 1),
+                "global_lp_index_2019": round((val / base_pw_2019) * 100.0, 2),
+                "global_lp_yoy_pct": yoy,
+                "source": "World Bank WDI API (live)" if yr in live_pw else "World Bank WDI (curated)",
+            }
+        )
+
+    latest_us = us_quarterly[-1] if us_quarterly else None
+    latest_gl = global_annual[-1] if global_annual else None
+    us_lp_trend = fit_log_linear_trend([(r["year"], r["us_lp_index"]) for r in us_quarterly])
+    us_tfp_util_trend = fit_log_linear_trend(
+        [(r["year"], r["us_tfp_util_index"]) for r in us_quarterly]
+    )
+    global_lp_trend = fit_log_linear_trend(
+        [(float(r["year"]), r["global_lp_index_2019"]) for r in global_annual]
+    )
+
+    return {
+        "us_quarterly": us_quarterly,
+        "global_annual": global_annual,
+        "trend_us_lp": us_lp_trend,
+        "trend_us_tfp_util": us_tfp_util_trend,
+        "trend_global_lp": global_lp_trend,
+        "summary": {
+            "latest_us_quarter": latest_us["quarter"] if latest_us else None,
+            "latest_us_lp_index": latest_us["us_lp_index"] if latest_us else None,
+            "latest_us_lp_yoy_pct": latest_us["us_lp_yoy_pct"] if latest_us else None,
+            "latest_us_tfp_index": latest_us["us_tfp_index"] if latest_us else None,
+            "latest_us_tfp_yoy_pct": latest_us["us_tfp_yoy_pct"] if latest_us else None,
+            "latest_us_tfp_util_index": latest_us["us_tfp_util_index"] if latest_us else None,
+            "latest_us_tfp_util_yoy_pct": latest_us["us_tfp_util_yoy_pct"] if latest_us else None,
+            "latest_global_year": latest_gl["year"] if latest_gl else None,
+            "latest_global_lp_index": latest_gl["global_lp_index_2019"] if latest_gl else None,
+            "latest_global_lp_yoy_pct": latest_gl["global_lp_yoy_pct"] if latest_gl else None,
+            "latest_global_gdp_per_worker": latest_gl["gdp_per_worker_2021_ppp_usd"]
+            if latest_gl
+            else None,
+        },
+    }
+
+
 def main() -> int:
     cpi, cpi_source = load_cpi_deflator()
     frontier_compute, frontier_cost = build_models_datasets(cpi)
@@ -925,6 +1142,7 @@ def main() -> int:
     world_economy = build_world_economy_dataset(
         frontier_compute, chip_shipments, gpu_memory_bandwidth
     )
+    productivity = build_productivity_dataset()
 
     payload = {
         "metadata": {
@@ -955,7 +1173,7 @@ def main() -> int:
                     "license": "Public Domain",
                 },
                 {
-                    "name": "World Bank WDI – World GDP (MER, PPP, Per Capita)",
+                    "name": "World Bank WDI – World GDP (MER, PPP, Per Capita & Output/Worker)",
                     "url": "https://data.worldbank.org/indicator/NY.GDP.MKTP.KD.ZG",
                     "license": "CC-BY 4.0",
                 },
@@ -963,6 +1181,11 @@ def main() -> int:
                     "name": "IMF World Economic Outlook (October 2026) – 2026 Projection",
                     "url": "https://www.imf.org/en/publications/weo",
                     "license": "IMF Open Data",
+                },
+                {
+                    "name": "Federal Reserve Bank of San Francisco – Quarterly Utilization-Adjusted TFP (Fernald)",
+                    "url": "https://www.frbsf.org/research-and-insights/data-and-indicators/total-factor-productivity-tfp/",
+                    "license": "Public Research Data",
                 },
                 {
                     "name": "Curated 2020–2021 NVIDIA Data Center Shipments Backfill",
@@ -978,6 +1201,7 @@ def main() -> int:
         "gpu_energy_efficiency": gpu_energy_efficiency,
         "gpu_memory_bandwidth": gpu_memory_bandwidth,
         "world_economy": world_economy,
+        "productivity": productivity,
     }
 
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
@@ -1036,6 +1260,13 @@ def main() -> int:
         f"+{world_economy['summary']['latest_actual_ppp_growth_pct']}% PPP | "
         f"2026 Est: +{world_economy['summary']['latest_ppp_growth_pct']}% PPP | "
         f"AI Chip Spend: {world_economy['summary']['latest_ai_spend_pct_gdp']}% of World GDP"
+    )
+    ps = productivity["summary"]
+    print(
+        f"8. Productivity:       US {ps['latest_us_quarter']} LP={ps['latest_us_lp_index']} ({ps['latest_us_lp_yoy_pct']:+}% YoY) | "
+        f"Raw TFP={ps['latest_us_tfp_index']} ({ps['latest_us_tfp_yoy_pct']:+}% YoY) | "
+        f"Util-Adj TFP={ps['latest_us_tfp_util_index']} ({ps['latest_us_tfp_util_yoy_pct']:+}% YoY) | "
+        f"Global {ps['latest_global_year']} GDP/Worker=${ps['latest_global_gdp_per_worker']:,.0f} ({ps['latest_global_lp_yoy_pct']:+}% YoY)"
     )
     return 0
 

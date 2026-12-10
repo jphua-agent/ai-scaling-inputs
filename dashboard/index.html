@@ -207,12 +207,12 @@
       </article>
     </main>
 
-    <!-- Macroeconomic Baseline: World Economic Growth vs. AI Scaling -->
-    <section id="macro-baseline" aria-label="Macroeconomic baseline">
+    <!-- Macroeconomic & Productivity Baseline -->
+    <section id="macro-baseline" aria-label="Macroeconomic and productivity baseline">
       <div class="section-header">
         <div>
-          <h2>Macroeconomic Baseline: World Economic Growth vs. AI Scaling</h2>
-          <p>Comparing global real GDP growth (World Bank WDI MER &amp; PPP, plus IMF WEO Oct 2026 estimate) against exponential AI infrastructure scaling since 2020.</p>
+          <h2>Macroeconomic &amp; Productivity Baseline</h2>
+          <p>World Real GDP (World Bank WDI &amp; IMF WEO Oct 2026), Global Output per Worker, and US Quarterly Labor Productivity &amp; Utilization-Adjusted TFP (San Francisco Fed) compared against AI scaling since 2020.</p>
         </div>
       </div>
 
@@ -264,6 +264,54 @@
           <div class="panel-footnote">
             <span>2026 AI chip spend annualized from complete H1 quarters (Q1+Q2).</span>
             <span>Switch to Indexed view on Log scale to compare orders of magnitude</span>
+          </div>
+        </article>
+
+        <!-- 9. Labor Productivity -->
+        <article id="panel-labor-prod" class="panel">
+          <div class="panel-header">
+            <div class="panel-title-wrap">
+              <h2>9. Labor Productivity (US &amp; Global)</h2>
+              <p class="panel-desc">US business output per hour (quarterly, FRBSF) vs. global GDP per employed worker (annual, World Bank PPP).</p>
+            </div>
+            <button class="btn export-btn" type="button" data-export="productivity_global">Export CSV</button>
+          </div>
+          <div class="panel-controls">
+            <div id="stats-labor-prod" class="panel-stats mono"></div>
+            <div class="segmented" role="group" aria-label="Labor productivity view">
+              <button class="active" type="button" data-control="lpMode" data-value="index">Index (2019=100)</button>
+              <button type="button" data-control="lpMode" data-value="yoy">YoY % growth</button>
+            </div>
+          </div>
+          <div id="chart-labor-prod" class="chart-wrap"></div>
+          <div id="legend-labor-prod" class="chart-legend"></div>
+          <div class="panel-footnote">
+            <span>Sources: San Francisco Fed (Fernald, 2020 Q1–2026 Q3) &amp; World Bank WDI (SL.GDP.PCAP.EM.KD).</span>
+            <span>Includes capital deepening + efficiency</span>
+          </div>
+        </article>
+
+        <!-- 10. Total Factor Productivity -->
+        <article id="panel-tfp" class="panel">
+          <div class="panel-header">
+            <div class="panel-title-wrap">
+              <h2>10. Total Factor Productivity (US Business Sector)</h2>
+              <p class="panel-desc">Separating pure technological efficiency (Utilization-Adjusted TFP) from labor productivity &amp; capital deepening.</p>
+            </div>
+            <button class="btn export-btn" type="button" data-export="productivity_us">Export CSV</button>
+          </div>
+          <div class="panel-controls">
+            <div id="stats-tfp" class="panel-stats mono"></div>
+            <div class="segmented" role="group" aria-label="TFP view">
+              <button class="active" type="button" data-control="tfpMode" data-value="index">Index (2019 Q4=100)</button>
+              <button type="button" data-control="tfpMode" data-value="yoy">4-Qtr YoY %</button>
+            </div>
+          </div>
+          <div id="chart-tfp" class="chart-wrap"></div>
+          <div id="legend-tfp" class="chart-legend"></div>
+          <div class="panel-footnote">
+            <span>Source: FRBSF Fernald Quarterly Growth-Accounting Database (updated Nov 2026).</span>
+            <span>Gap between LP &amp; TFP = capital deepening + labor quality</span>
           </div>
         </article>
       </div>

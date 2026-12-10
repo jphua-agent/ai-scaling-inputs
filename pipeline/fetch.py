@@ -84,6 +84,18 @@ FEEDS: dict[str, dict[str, str | bool]] = {
         "license": "CC-BY 4.0",
         "required": False,
     },
+    "wb_gdp_per_worker.json": {
+        "url": "https://api.worldbank.org/v2/country/WLD/indicator/SL.GDP.PCAP.EM.KD?format=json&date=2019:2026&per_page=50",
+        "source": "World Bank WDI – Global GDP per Person Employed (constant 2021 PPP $)",
+        "license": "CC-BY 4.0",
+        "required": False,
+    },
+    "frbsf_quarterly_tfp.xlsx": {
+        "url": "https://www.frbsf.org/wp-content/uploads/quarterly_tfp.xlsx",
+        "source": "Federal Reserve Bank of San Francisco – Quarterly Utilization-Adjusted TFP (Fernald)",
+        "license": "Public / FRBSF Research Data",
+        "required": False,
+    },
 }
 
 
