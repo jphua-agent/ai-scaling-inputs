@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "generated_at_utc": "2026-12-09T23:32:03.258596+00:00",
+    "generated_at_utc": "2026-12-10T00:54:16.769440+00:00",
     "start_year": 2020,
     "base_usd_year": 2026,
     "cpi_source": "FRED CPIAUCSL (live)",
@@ -34,6 +34,16 @@
         "name": "FRED \u2013 US CPI-U (CPIAUCSL)",
         "url": "https://fred.stlouisfed.org/series/CPIAUCSL",
         "license": "Public Domain"
+      },
+      {
+        "name": "World Bank WDI \u2013 World GDP (MER, PPP, Per Capita)",
+        "url": "https://data.worldbank.org/indicator/NY.GDP.MKTP.KD.ZG",
+        "license": "CC-BY 4.0"
+      },
+      {
+        "name": "IMF World Economic Outlook (October 2026) \u2013 2026 Projection",
+        "url": "https://www.imf.org/en/publications/weo",
+        "license": "IMF Open Data"
       },
       {
         "name": "Curated 2020\u20132021 NVIDIA Data Center Shipments Backfill",
@@ -13468,6 +13478,226 @@
       "peak_gpu": "AMD Instinct MI455X",
       "peak_bw_tbs": 23.3,
       "peak_date": "2026-07-23"
+    }
+  },
+  "world_economy": {
+    "annual": [
+      {
+        "year": 2020,
+        "gdp_real_growth_mer_pct": -2.886,
+        "gdp_real_growth_ppp_pct": -2.83,
+        "gdp_per_capita_growth_pct": -3.835,
+        "real_gdp_index_mer": 100.0,
+        "real_gdp_index_ppp": 100.0,
+        "gdp_nominal_usd_trillions": 86.389,
+        "gdp_ppp_const_trillions": 147.751,
+        "ai_chip_spend_nominal_billions": 5.04,
+        "ai_chip_spend_2026_billions": 6.47,
+        "ai_chip_h100e_annual": 77850.0,
+        "ai_spend_pct_world_gdp": 0.0058,
+        "ai_spend_annualized": false,
+        "complete_quarters_used": 4,
+        "is_projection": false,
+        "source": "World Bank WDI (live)"
+      },
+      {
+        "year": 2021,
+        "gdp_real_growth_mer_pct": 6.485,
+        "gdp_real_growth_ppp_pct": 6.53,
+        "gdp_per_capita_growth_pct": 5.602,
+        "real_gdp_index_mer": 106.49,
+        "real_gdp_index_ppp": 106.53,
+        "gdp_nominal_usd_trillions": 98.78,
+        "gdp_ppp_const_trillions": 157.406,
+        "ai_chip_spend_nominal_billions": 8.17,
+        "ai_chip_spend_2026_billions": 10.02,
+        "ai_chip_h100e_annual": 191800.0,
+        "ai_spend_pct_world_gdp": 0.0083,
+        "ai_spend_annualized": false,
+        "complete_quarters_used": 4,
+        "is_projection": false,
+        "source": "World Bank WDI (live)"
+      },
+      {
+        "year": 2022,
+        "gdp_real_growth_mer_pct": 3.44,
+        "gdp_real_growth_ppp_pct": 3.64,
+        "gdp_per_capita_growth_pct": 2.547,
+        "real_gdp_index_mer": 110.15,
+        "real_gdp_index_ppp": 110.42,
+        "gdp_nominal_usd_trillions": 102.862,
+        "gdp_ppp_const_trillions": 163.14,
+        "ai_chip_spend_nominal_billions": 10.84,
+        "ai_chip_spend_2026_billions": 12.31,
+        "ai_chip_h100e_annual": 303483.0,
+        "ai_spend_pct_world_gdp": 0.0105,
+        "ai_spend_annualized": false,
+        "complete_quarters_used": 4,
+        "is_projection": false,
+        "source": "World Bank WDI (live)"
+      },
+      {
+        "year": 2023,
+        "gdp_real_growth_mer_pct": 2.859,
+        "gdp_real_growth_ppp_pct": 3.27,
+        "gdp_per_capita_growth_pct": 1.911,
+        "real_gdp_index_mer": 113.3,
+        "real_gdp_index_ppp": 114.03,
+        "gdp_nominal_usd_trillions": 107.349,
+        "gdp_ppp_const_trillions": 168.474,
+        "ai_chip_spend_nominal_billions": 32.14,
+        "ai_chip_spend_2026_billions": 35.06,
+        "ai_chip_h100e_annual": 1291181.0,
+        "ai_spend_pct_world_gdp": 0.0299,
+        "ai_spend_annualized": false,
+        "complete_quarters_used": 4,
+        "is_projection": false,
+        "source": "World Bank WDI (live)"
+      },
+      {
+        "year": 2024,
+        "gdp_real_growth_mer_pct": 2.9,
+        "gdp_real_growth_ppp_pct": 3.38,
+        "gdp_per_capita_growth_pct": 1.914,
+        "real_gdp_index_mer": 116.58,
+        "real_gdp_index_ppp": 117.87,
+        "gdp_nominal_usd_trillions": 111.669,
+        "gdp_ppp_const_trillions": 174.16,
+        "ai_chip_spend_nominal_billions": 107.35,
+        "ai_chip_spend_2026_billions": 113.75,
+        "ai_chip_h100e_annual": 5097802.0,
+        "ai_spend_pct_world_gdp": 0.0961,
+        "ai_spend_annualized": false,
+        "complete_quarters_used": 4,
+        "is_projection": false,
+        "source": "World Bank WDI (live)"
+      },
+      {
+        "year": 2025,
+        "gdp_real_growth_mer_pct": 2.921,
+        "gdp_real_growth_ppp_pct": 3.37,
+        "gdp_per_capita_growth_pct": 1.988,
+        "real_gdp_index_mer": 119.99,
+        "real_gdp_index_ppp": 121.85,
+        "gdp_nominal_usd_trillions": 118.35,
+        "gdp_ppp_const_trillions": 180.029,
+        "ai_chip_spend_nominal_billions": 191.96,
+        "ai_chip_spend_2026_billions": 198.18,
+        "ai_chip_h100e_annual": 13605361.0,
+        "ai_spend_pct_world_gdp": 0.1622,
+        "ai_spend_annualized": false,
+        "complete_quarters_used": 4,
+        "is_projection": false,
+        "source": "World Bank WDI (live)"
+      },
+      {
+        "year": 2026,
+        "gdp_real_growth_mer_pct": 2.9,
+        "gdp_real_growth_ppp_pct": 3.1,
+        "gdp_per_capita_growth_pct": 2.1,
+        "real_gdp_index_mer": 123.47,
+        "real_gdp_index_ppp": 125.62,
+        "gdp_nominal_usd_trillions": 124.8,
+        "gdp_ppp_const_trillions": 185.61,
+        "ai_chip_spend_nominal_billions": 300.47,
+        "ai_chip_spend_2026_billions": 300.47,
+        "ai_chip_h100e_annual": 22620294.0,
+        "ai_spend_pct_world_gdp": 0.2408,
+        "ai_spend_annualized": true,
+        "complete_quarters_used": 2,
+        "is_projection": true,
+        "source": "IMF WEO (Oct 2026) / World Bank GEP projection"
+      }
+    ],
+    "indexed_vs_2020": [
+      {
+        "year": 2020,
+        "world_real_gdp": 1.0,
+        "gpu_memory_bw": 1.0,
+        "ai_chip_spend": 1.0,
+        "ai_chip_compute": 1.0,
+        "frontier_compute": 1.0,
+        "is_projection": false
+      },
+      {
+        "year": 2021,
+        "world_real_gdp": 1.065,
+        "gpu_memory_bw": 1.61,
+        "ai_chip_spend": 1.55,
+        "ai_chip_compute": 2.46,
+        "frontier_compute": 6.52,
+        "is_projection": false
+      },
+      {
+        "year": 2022,
+        "world_real_gdp": 1.102,
+        "gpu_memory_bw": 1.64,
+        "ai_chip_spend": 1.9,
+        "ai_chip_compute": 3.9,
+        "frontier_compute": 8.73,
+        "is_projection": false
+      },
+      {
+        "year": 2023,
+        "world_real_gdp": 1.133,
+        "gpu_memory_bw": 3.21,
+        "ai_chip_spend": 5.42,
+        "ai_chip_compute": 16.59,
+        "frontier_compute": 159.24,
+        "is_projection": false
+      },
+      {
+        "year": 2024,
+        "world_real_gdp": 1.166,
+        "gpu_memory_bw": 3.78,
+        "ai_chip_spend": 17.58,
+        "ai_chip_compute": 65.48,
+        "frontier_compute": 159.24,
+        "is_projection": false
+      },
+      {
+        "year": 2025,
+        "world_real_gdp": 1.2,
+        "gpu_memory_bw": 3.92,
+        "ai_chip_spend": 30.63,
+        "ai_chip_compute": 174.76,
+        "frontier_compute": 1592.36,
+        "is_projection": false
+      },
+      {
+        "year": 2026,
+        "world_real_gdp": 1.235,
+        "gpu_memory_bw": 11.43,
+        "ai_chip_spend": 46.44,
+        "ai_chip_compute": 290.56,
+        "frontier_compute": 2993.63,
+        "is_projection": true
+      }
+    ],
+    "trend_real_gdp_mer": {
+      "n": 7,
+      "slope_oom_per_year": 0.0144,
+      "intercept_log10": -27.0649,
+      "annual_factor": 1.034,
+      "cagr_pct": 3.4,
+      "doubling_years": 20.92,
+      "doubling_months": 251.0,
+      "r2": 0.978,
+      "x_start": 2020.0,
+      "x_end": 2026.0,
+      "y_start": 101.94650968930138,
+      "y_end": 124.37374787255877
+    },
+    "summary": {
+      "wb_source_mode": "World Bank WDI API (live) + IMF WEO Oct 2026 (2026 est.)",
+      "latest_actual_year": 2025,
+      "latest_actual_mer_growth_pct": 2.921,
+      "latest_actual_ppp_growth_pct": 3.37,
+      "latest_actual_nominal_gdp_t": 118.35,
+      "latest_year": 2026,
+      "latest_ppp_growth_pct": 3.1,
+      "latest_ai_spend_pct_gdp": 0.2408,
+      "cumulative_real_gdp_multiple": 1.235
     }
   }
 }

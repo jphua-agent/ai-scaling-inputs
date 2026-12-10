@@ -207,6 +207,68 @@
       </article>
     </main>
 
+    <!-- Macroeconomic Baseline: World Economic Growth vs. AI Scaling -->
+    <section id="macro-baseline" aria-label="Macroeconomic baseline">
+      <div class="section-header">
+        <div>
+          <h2>Macroeconomic Baseline: World Economic Growth vs. AI Scaling</h2>
+          <p>Comparing global real GDP growth (World Bank WDI MER &amp; PPP, plus IMF WEO Oct 2026 estimate) against exponential AI infrastructure scaling since 2020.</p>
+        </div>
+      </div>
+
+      <div id="macro-kpi-grid" class="macro-kpi-grid"></div>
+
+      <div class="charts-grid">
+        <!-- 7. World Economic Growth -->
+        <article id="panel-world-gdp" class="panel">
+          <div class="panel-header">
+            <div class="panel-title-wrap">
+              <h2>7. World Economic Growth (Real GDP)</h2>
+              <p class="panel-desc">Annual real global GDP growth (%) across PPP-weighted, Market FX (MER), and per-capita measures.</p>
+            </div>
+            <button class="btn export-btn" type="button" data-export="world_economy">Export CSV</button>
+          </div>
+          <div class="panel-controls">
+            <div id="stats-world-gdp" class="panel-stats mono"></div>
+            <div class="segmented" role="group" aria-label="World GDP view">
+              <button class="active" type="button" data-control="gdpMode" data-value="growth">Annual % growth</button>
+              <button type="button" data-control="gdpMode" data-value="index">Real index (2020=100)</button>
+            </div>
+          </div>
+          <div id="chart-world-gdp" class="chart-wrap"></div>
+          <div id="legend-world-gdp" class="chart-legend"></div>
+          <div class="panel-footnote">
+            <span>Source: World Bank WDI (2020–2025 actuals) &amp; IMF WEO Oct 2026 (2026 est.).</span>
+            <span>Dashed / faded = 2026 projection</span>
+          </div>
+        </article>
+
+        <!-- 8. AI Scaling vs. World Economy -->
+        <article id="panel-ai-vs-gdp" class="panel">
+          <div class="panel-header">
+            <div class="panel-title-wrap">
+              <h2>8. AI Scaling vs. World Economy</h2>
+              <p class="panel-desc">Annual global AI chip spend as % of nominal World GDP, or cumulative scaling multiples since 2020.</p>
+            </div>
+            <button class="btn export-btn" type="button" data-export="ai_vs_gdp">Export CSV</button>
+          </div>
+          <div class="panel-controls">
+            <div id="stats-ai-vs-gdp" class="panel-stats mono"></div>
+            <div class="segmented" role="group" aria-label="AI vs GDP view">
+              <button class="active" type="button" data-control="macroCompareMode" data-value="pct_gdp">AI chip spend (% GDP)</button>
+              <button type="button" data-control="macroCompareMode" data-value="indexed">Indexed growth (2020=1×)</button>
+            </div>
+          </div>
+          <div id="chart-ai-vs-gdp" class="chart-wrap"></div>
+          <div id="legend-ai-vs-gdp" class="chart-legend"></div>
+          <div class="panel-footnote">
+            <span>2026 AI chip spend annualized from complete H1 quarters (Q1+Q2).</span>
+            <span>Switch to Indexed view on Log scale to compare orders of magnitude</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <section class="sources-section" aria-label="Data provenance and methodology">
       <h3>Data Sources, Normalization &amp; Refresh Pipeline</h3>
       <div class="sources-table-wrap">

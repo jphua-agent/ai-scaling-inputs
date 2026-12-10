@@ -54,6 +54,36 @@ FEEDS: dict[str, dict[str, str | bool]] = {
         "license": "Public Domain",
         "required": False,
     },
+    "wb_gdp_growth.json": {
+        "url": "https://api.worldbank.org/v2/country/WLD/indicator/NY.GDP.MKTP.KD.ZG?format=json&date=2019:2026&per_page=50",
+        "source": "World Bank WDI – Real World GDP Growth (annual %, MER)",
+        "license": "CC-BY 4.0",
+        "required": False,
+    },
+    "wb_gdp_pc_growth.json": {
+        "url": "https://api.worldbank.org/v2/country/WLD/indicator/NY.GDP.PCAP.KD.ZG?format=json&date=2019:2026&per_page=50",
+        "source": "World Bank WDI – Real World GDP per Capita Growth (annual %)",
+        "license": "CC-BY 4.0",
+        "required": False,
+    },
+    "wb_gdp_nom_usd.json": {
+        "url": "https://api.worldbank.org/v2/country/WLD/indicator/NY.GDP.MKTP.CD?format=json&date=2019:2026&per_page=50",
+        "source": "World Bank WDI – Nominal World GDP (current USD)",
+        "license": "CC-BY 4.0",
+        "required": False,
+    },
+    "wb_gdp_const_usd.json": {
+        "url": "https://api.worldbank.org/v2/country/WLD/indicator/NY.GDP.MKTP.KD?format=json&date=2019:2026&per_page=50",
+        "source": "World Bank WDI – Real World GDP (constant 2015 USD)",
+        "license": "CC-BY 4.0",
+        "required": False,
+    },
+    "wb_gdp_ppp_const.json": {
+        "url": "https://api.worldbank.org/v2/country/WLD/indicator/NY.GDP.MKTP.PP.KD?format=json&date=2019:2026&per_page=50",
+        "source": "World Bank WDI – Real World GDP, PPP (constant 2021 intl $)",
+        "license": "CC-BY 4.0",
+        "required": False,
+    },
 }
 
 

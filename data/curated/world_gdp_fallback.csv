@@ -1,0 +1,9 @@
+year,gdp_real_growth_mer_pct,gdp_real_growth_ppp_pct,gdp_per_capita_growth_pct,gdp_nominal_usd_trillions,gdp_const_2015_usd_trillions,gdp_ppp_const_2021_intl_trillions,is_projection,source
+2019,2.680,2.84,1.611,88.796,85.525,152.052,false,World Bank WDI (actual)
+2020,-2.886,-2.83,-3.835,86.389,83.056,147.751,false,World Bank WDI (actual)
+2021,6.485,6.53,5.602,98.780,88.443,157.406,false,World Bank WDI (actual)
+2022,3.440,3.64,2.547,102.862,91.485,163.140,false,World Bank WDI (actual)
+2023,2.859,3.27,1.911,107.349,94.101,168.474,false,World Bank WDI (actual)
+2024,2.900,3.37,1.914,111.669,96.830,174.160,false,World Bank WDI (actual)
+2025,2.921,3.37,1.988,118.350,99.659,180.029,false,World Bank WDI (actual)
+2026,2.900,3.10,2.100,124.800,102.549,185.610,true,IMF WEO (Oct 2026) / World Bank GEP projection

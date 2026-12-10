@@ -16,6 +16,8 @@
     effPrecision: "ml_gops_per_watt",
     effScope: "gpu",
     bwScope: "gpu",
+    gdpMode: "growth",
+    macroCompareMode: "pct_gdp",
   };
 
   let DATA = null;
@@ -1055,6 +1057,518 @@
         { label: "Frontier log-linear trend", color: cssVar("--c-crimson"), kind: "line" },
       ]);
     }
+
+    // 7 & 8. Macroeconomic Baseline
+    if (DATA.world_economy) {
+      renderMacroPanels(isLog);
+    }
+  }
+
+  function renderMacroKPIs() {
+    const we = DATA.world_economy;
+    if (!we) return;
+    const s = we.summary;
+    const latestIdx = we.indexed_vs_2020[we.indexed_vs_2020.length - 1];
+    const cards = [
+      {
+        href: "#panel-world-gdp",
+        label: `World Real GDP (${s.latest_actual_year})`,
+        value: `+${s.latest_actual_ppp_growth_pct.toFixed(1)}% PPP`,
+        sub: `+${s.latest_actual_mer_growth_pct.toFixed(2)}% MER (World Bank)`,
+        rate: `$${s.latest_actual_nominal_gdp_t.toFixed(1)}T`,
+      },
+      {
+        href: "#panel-world-gdp",
+        label: `IMF WEO ${s.latest_year} Outlook`,
+        value: `+${s.latest_ppp_growth_pct.toFixed(1)}% PPP`,
+        sub: "October 2026 WEO projection",
+        rate: `${s.cumulative_real_gdp_multiple.toFixed(2)}× vs 2020`,
+      },
+      {
+        href: "#panel-ai-vs-gdp",
+        label: "AI Chip Spend / World GDP",
+        value: `${s.latest_ai_spend_pct_gdp.toFixed(2)}%`,
+        sub: `${(s.latest_ai_spend_pct_gdp * 100).toFixed(1)} bps (2026 H1 ann.)`,
+        rate: "~41× vs 2020",
+      },
+      {
+        href: "#panel-ai-vs-gdp",
+        label: "2020→2026 Scaling Gap",
+        value: `${fmtCompact(latestIdx.frontier_compute)}× vs ${latestIdx.world_real_gdp.toFixed(2)}×`,
+        sub: "Frontier FLOP vs World Real GDP",
+        rate: `${latestIdx.ai_chip_spend.toFixed(0)}× chip $`,
+      },
+    ];
+    const grid = document.getElementById("macro-kpi-grid");
+    grid.innerHTML = cards
+      .map(
+        (c) => `
+      <a class="kpi-card" href="${c.href}">
+        <span class="kpi-label">${escapeHtml(c.label)}</span>
+        <span class="kpi-value mono">${escapeHtml(c.value)}</span>
+        <span class="kpi-sub">
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.sub)}</span>
+          <span class="kpi-rate mono">${escapeHtml(c.rate)}</span>
+        </span>
+      </a>`
+      )
+      .join("");
+  }
+
+  function renderWorldGdpGrowthChart(container, annual) {
+    container.innerHTML = "";
+    const W = 620;
+    const H = 300;
+    const margin = { top: 18, right: 20, bottom: 34, left: 54 };
+    const plotW = W - margin.left - margin.right;
+    const plotH = H - margin.top - margin.bottom;
+
+    const allVals = annual.flatMap((r) => [
+      r.gdp_real_growth_ppp_pct,
+      r.gdp_real_growth_mer_pct,
+      r.gdp_per_capita_growth_pct,
+    ]).filter((v) => v != null);
+    const minY = Math.min(-4.5, Math.floor(Math.min(...allVals) - 0.5));
+    const maxY = Math.max(7.5, Math.ceil(Math.max(...allVals) + 0.5));
+    const yScale = (v) => margin.top + plotH * (1 - (v - minY) / (maxY - minY));
+    const zeroY = yScale(0);
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart-svg", role: "img" });
+    const ticks = [-4, -2, 0, 2, 4, 6];
+    for (const t of ticks) {
+      if (t < minY || t > maxY) continue;
+      const py = yScale(t);
+      svg.appendChild(
+        svgEl("line", {
+          x1: margin.left,
+          x2: W - margin.right,
+          y1: py,
+          y2: py,
+          class: t === 0 ? "svg-axis" : "svg-grid",
+        })
+      );
+      svg.appendChild(
+        svgEl(
+          "text",
+          { x: margin.left - 8, y: py + 3.5, "text-anchor": "end", class: "svg-axis-label" },
+          `${t > 0 ? "+" : ""}${t}%`
+        )
+      );
+    }
+
+    const groupSlot = plotW / annual.length;
+    const subW = Math.min(18, (groupSlot * 0.72) / 3);
+    const seriesDefs = [
+      { key: "gdp_real_growth_ppp_pct", label: "PPP-weighted", color: cssVar("--c-primary") },
+      { key: "gdp_real_growth_mer_pct", label: "Market FX (MER)", color: cssVar("--c-secondary") },
+      { key: "gdp_per_capita_growth_pct", label: "Per capita", color: cssVar("--c-amber") },
+    ];
+
+    annual.forEach((r, idx) => {
+      const gx = margin.left + idx * groupSlot + (groupSlot - subW * 3 - 4) / 2;
+      const tooltipRows = [
+        ["Real GDP (PPP)", `${r.gdp_real_growth_ppp_pct > 0 ? "+" : ""}${r.gdp_real_growth_ppp_pct}%`],
+        ["Real GDP (MER)", `${r.gdp_real_growth_mer_pct > 0 ? "+" : ""}${r.gdp_real_growth_mer_pct}%`],
+        ["Real GDP / capita", `${r.gdp_per_capita_growth_pct > 0 ? "+" : ""}${r.gdp_per_capita_growth_pct}%`],
+        ["Nominal World GDP", `$${r.gdp_nominal_usd_trillions.toFixed(1)}T`],
+      ];
+      const note = r.is_projection
+        ? `${r.source} (forecast)`
+        : `${r.source}`;
+
+      seriesDefs.forEach((s, si) => {
+        const val = r[s.key];
+        if (val == null) return;
+        const bx = gx + si * (subW + 2);
+        const yVal = yScale(val);
+        const top = Math.min(zeroY, yVal);
+        const height = Math.max(1.5, Math.abs(yVal - zeroY));
+        const rect = svgEl("rect", {
+          x: bx.toFixed(1),
+          y: top.toFixed(1),
+          width: subW.toFixed(1),
+          height: height.toFixed(1),
+          fill: s.color,
+          opacity: r.is_projection ? 0.5 : 0.9,
+          stroke: r.is_projection ? s.color : "none",
+          "stroke-dasharray": r.is_projection ? "3 2" : null,
+          rx: 1.5,
+          class: "svg-bar",
+        });
+        rect.addEventListener("mouseenter", (e) =>
+          showTooltip(e, `${r.year}${r.is_projection ? " (est.)" : ""}`, tooltipRows, note)
+        );
+        rect.addEventListener("mousemove", moveTooltip);
+        rect.addEventListener("mouseleave", hideTooltip);
+        svg.appendChild(rect);
+      });
+
+      svg.appendChild(
+        svgEl(
+          "text",
+          {
+            x: (margin.left + idx * groupSlot + groupSlot / 2).toFixed(1),
+            y: H - 12,
+            "text-anchor": "middle",
+            class: "svg-axis-label",
+          },
+          r.is_projection ? `${r.year}*` : String(r.year)
+        )
+      );
+    });
+
+    svg.appendChild(svgEl("line", { x1: margin.left, x2: margin.left, y1: margin.top, y2: margin.top + plotH, class: "svg-axis" }));
+    container.appendChild(svg);
+  }
+
+  function renderMultiLineChart(container, years, seriesList, yFormatter, isLog) {
+    container.innerHTML = "";
+    const W = 620;
+    const H = 300;
+    const margin = { top: 18, right: 98, bottom: 34, left: 58 };
+    const plotW = W - margin.left - margin.right;
+    const plotH = H - margin.top - margin.bottom;
+
+    const ys = seriesList.flatMap((s) => s.points.map((p) => p.y)).filter((v) => v != null && v > 0);
+    const { domainMin, domainMax, ticks } = getYTicks(Math.min(...ys), Math.max(...ys), isLog);
+    const xMin = years[0];
+    const xMax = years[years.length - 1];
+    const xScale = (yr) => margin.left + ((yr - xMin) / Math.max(1, xMax - xMin)) * plotW;
+    const yScale = (y) => {
+      if (isLog) {
+        const ly = Math.log10(Math.max(y, domainMin));
+        return margin.top + plotH * (1 - (ly - Math.log10(domainMin)) / (Math.log10(domainMax) - Math.log10(domainMin)));
+      }
+      return margin.top + plotH * (1 - (y - domainMin) / (domainMax - domainMin));
+    };
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart-svg", role: "img" });
+    for (const t of ticks) {
+      const py = yScale(t);
+      if (py < margin.top - 4 || py > margin.top + plotH + 4) continue;
+      svg.appendChild(svgEl("line", { x1: margin.left, x2: W - margin.right, y1: py, y2: py, class: "svg-grid" }));
+      svg.appendChild(
+        svgEl("text", { x: margin.left - 8, y: py + 3.5, "text-anchor": "end", class: "svg-axis-label" }, yFormatter(t))
+      );
+    }
+    for (const yr of years) {
+      const px = xScale(yr);
+      svg.appendChild(svgEl("line", { x1: px, x2: px, y1: margin.top, y2: margin.top + plotH, class: "svg-grid" }));
+      svg.appendChild(
+        svgEl("text", { x: px, y: H - 12, "text-anchor": "middle", class: "svg-axis-label" }, String(yr))
+      );
+    }
+    svg.appendChild(svgEl("line", { x1: margin.left, x2: W - margin.right, y1: margin.top + plotH, y2: margin.top + plotH, class: "svg-axis" }));
+    svg.appendChild(svgEl("line", { x1: margin.left, x2: margin.left, y1: margin.top, y2: margin.top + plotH, class: "svg-axis" }));
+
+    const endLabelYs = [];
+    for (const s of seriesList) {
+      const valid = s.points.filter((p) => p.y != null && p.y > 0);
+      if (valid.length < 2) continue;
+      svg.appendChild(
+        svgEl("polyline", {
+          points: valid.map((p) => `${xScale(p.x).toFixed(1)},${yScale(p.y).toFixed(1)}`).join(" "),
+          fill: "none",
+          stroke: s.color,
+          "stroke-width": s.width || 2.1,
+          "stroke-dasharray": s.dashed ? "5 3" : null,
+        })
+      );
+      for (const p of valid) {
+        const c = svgEl("circle", {
+          cx: xScale(p.x).toFixed(1),
+          cy: yScale(p.y).toFixed(1),
+          r: 3.8,
+          fill: p.isProj ? cssVar("--surface") : s.color,
+          stroke: s.color,
+          "stroke-width": 1.6,
+          class: "svg-point",
+        });
+        c.addEventListener("mouseenter", (e) => showTooltip(e, `${s.label} (${p.x})`, p.tooltipRows, p.note));
+        c.addEventListener("mousemove", moveTooltip);
+        c.addEventListener("mouseleave", hideTooltip);
+        svg.appendChild(c);
+      }
+      const last = valid[valid.length - 1];
+      let ly = yScale(last.y) + 3.5;
+      while (endLabelYs.some((prev) => Math.abs(prev - ly) < 13)) {
+        ly += 13;
+      }
+      endLabelYs.push(ly);
+      svg.appendChild(
+        svgEl(
+          "text",
+          {
+            x: (xScale(last.x) + 8).toFixed(1),
+            y: Math.min(margin.top + plotH - 2, Math.max(margin.top + 10, ly)).toFixed(1),
+            class: "svg-annotation",
+            fill: s.color,
+          },
+          s.endLabel(last.y)
+        )
+      );
+    }
+    container.appendChild(svg);
+  }
+
+  function renderAiPctGdpChart(container, annual, isLog) {
+    container.innerHTML = "";
+    const rows = annual.filter((r) => r.ai_spend_pct_world_gdp != null);
+    const W = 620;
+    const H = 300;
+    const margin = { top: 20, right: 20, bottom: 34, left: 60 };
+    const plotW = W - margin.left - margin.right;
+    const plotH = H - margin.top - margin.bottom;
+
+    const vals = rows.map((r) => r.ai_spend_pct_world_gdp);
+    const { domainMin, domainMax, ticks } = getYTicks(Math.min(...vals), Math.max(...vals), isLog);
+    const yScale = (y) => {
+      if (isLog) {
+        const ly = Math.log10(Math.max(y, domainMin));
+        return margin.top + plotH * (1 - (ly - Math.log10(domainMin)) / (Math.log10(domainMax) - Math.log10(domainMin)));
+      }
+      return margin.top + plotH * (1 - (y - domainMin) / (domainMax - domainMin));
+    };
+
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart-svg", role: "img" });
+    for (const t of ticks) {
+      const py = yScale(t);
+      if (py < margin.top - 4 || py > margin.top + plotH + 4) continue;
+      svg.appendChild(svgEl("line", { x1: margin.left, x2: W - margin.right, y1: py, y2: py, class: "svg-grid" }));
+      svg.appendChild(
+        svgEl(
+          "text",
+          { x: margin.left - 8, y: py + 3.5, "text-anchor": "end", class: "svg-axis-label" },
+          t >= 0.1 ? `${t.toFixed(2)}%` : `${t.toFixed(3)}%`
+        )
+      );
+    }
+
+    const baseLine = margin.top + plotH;
+    const slot = plotW / rows.length;
+    const barW = Math.min(44, slot * 0.62);
+
+    rows.forEach((r, idx) => {
+      const bx = margin.left + idx * slot + (slot - barW) / 2;
+      const topY = yScale(r.ai_spend_pct_world_gdp);
+      const rect = svgEl("rect", {
+        x: bx.toFixed(1),
+        y: topY.toFixed(1),
+        width: barW.toFixed(1),
+        height: Math.max(2, baseLine - topY).toFixed(1),
+        fill: r.year <= 2021 ? cssVar("--c-slate") : cssVar("--c-primary"),
+        opacity: r.ai_spend_annualized ? 0.6 : 0.9,
+        stroke: r.ai_spend_annualized ? cssVar("--c-primary") : "none",
+        "stroke-dasharray": r.ai_spend_annualized ? "4 2" : null,
+        rx: 2,
+        class: "svg-bar",
+      });
+      const tooltipRows = [
+        ["AI chip spend / World GDP", `${r.ai_spend_pct_world_gdp.toFixed(3)}% (${(r.ai_spend_pct_world_gdp * 100).toFixed(1)} bps)`],
+        ["Annual AI chip spend", `$${r.ai_chip_spend_nominal_billions.toFixed(1)}B`],
+        ["Nominal World GDP", `$${r.gdp_nominal_usd_trillions.toFixed(1)}T`],
+      ];
+      const note = r.ai_spend_annualized
+        ? `Annualized from ${r.complete_quarters_used} complete 2026 quarters vs. IMF WEO 2026 nominal GDP estimate.`
+        : r.year <= 2021
+        ? "Uses 2020–2021 NVIDIA SEC Data Center revenue backfill."
+        : "Epoch AI annual chip sales vs. World Bank nominal World GDP.";
+      rect.addEventListener("mouseenter", (e) => showTooltip(e, `${r.year}${r.ai_spend_annualized ? " (H1 ann.)" : ""}`, tooltipRows, note));
+      rect.addEventListener("mousemove", moveTooltip);
+      rect.addEventListener("mouseleave", hideTooltip);
+      svg.appendChild(rect);
+
+      svg.appendChild(
+        svgEl(
+          "text",
+          {
+            x: (bx + barW / 2).toFixed(1),
+            y: Math.max(margin.top + 10, topY - 5).toFixed(1),
+            "text-anchor": "middle",
+            class: "svg-axis-label",
+          },
+          r.ai_spend_pct_world_gdp >= 0.05
+            ? `${r.ai_spend_pct_world_gdp.toFixed(2)}%`
+            : `${r.ai_spend_pct_world_gdp.toFixed(3)}%`
+        )
+      );
+      svg.appendChild(
+        svgEl(
+          "text",
+          { x: (bx + barW / 2).toFixed(1), y: H - 12, "text-anchor": "middle", class: "svg-axis-label" },
+          r.ai_spend_annualized ? `${r.year}*` : String(r.year)
+        )
+      );
+    });
+
+    svg.appendChild(svgEl("line", { x1: margin.left, x2: W - margin.right, y1: baseLine, y2: baseLine, class: "svg-axis" }));
+    svg.appendChild(svgEl("line", { x1: margin.left, x2: margin.left, y1: margin.top, y2: baseLine, class: "svg-axis" }));
+    container.appendChild(svg);
+  }
+
+  function renderMacroPanels(isLog) {
+    const we = DATA.world_economy;
+    const annual = we.annual;
+    const years = annual.map((r) => r.year);
+
+    // Panel 7: World Economic Growth
+    if (state.gdpMode === "growth") {
+      document.getElementById("stats-world-gdp").innerHTML = `
+        <span>2025 Actual: <strong>+${we.summary.latest_actual_ppp_growth_pct}% PPP</strong> / <strong>+${we.summary.latest_actual_mer_growth_pct}% MER</strong></span>
+        <span>2026 IMF Est.: <strong>+${we.summary.latest_ppp_growth_pct}% PPP</strong></span>
+      `;
+      renderWorldGdpGrowthChart(document.getElementById("chart-world-gdp"), annual);
+      renderLegend(document.getElementById("legend-world-gdp"), [
+        { label: "Real GDP (PPP-weighted)", color: cssVar("--c-primary"), kind: "square" },
+        { label: "Real GDP (Market FX / MER)", color: cssVar("--c-secondary"), kind: "square" },
+        { label: "Real GDP per capita", color: cssVar("--c-amber"), kind: "square" },
+      ]);
+    } else {
+      document.getElementById("stats-world-gdp").innerHTML = `
+        <span>2020→2026 Cumulative: <strong>${annual[annual.length - 1].real_gdp_index_ppp}</strong> (PPP) / <strong>${annual[annual.length - 1].real_gdp_index_mer}</strong> (MER)</span>
+        <span>Avg CAGR: <strong>+${we.trend_real_gdp_mer.cagr_pct}%/yr</strong></span>
+      `;
+      renderMultiLineChart(
+        document.getElementById("chart-world-gdp"),
+        years,
+        [
+          {
+            label: "Real GDP Index (PPP)",
+            color: cssVar("--c-primary"),
+            endLabel: (v) => `PPP ${v.toFixed(1)}`,
+            points: annual.map((r) => ({
+              x: r.year,
+              y: r.real_gdp_index_ppp,
+              isProj: r.is_projection,
+              tooltipRows: [
+                ["Index (2020 = 100)", r.real_gdp_index_ppp.toFixed(1)],
+                ["Annual PPP growth", `${r.gdp_real_growth_ppp_pct > 0 ? "+" : ""}${r.gdp_real_growth_ppp_pct}%`],
+                ["PPP GDP (2021 intl $)", `$${r.gdp_ppp_const_trillions.toFixed(1)}T`],
+              ],
+              note: r.source,
+            })),
+          },
+          {
+            label: "Real GDP Index (MER)",
+            color: cssVar("--c-secondary"),
+            dashed: true,
+            endLabel: (v) => `MER ${v.toFixed(1)}`,
+            points: annual.map((r) => ({
+              x: r.year,
+              y: r.real_gdp_index_mer,
+              isProj: r.is_projection,
+              tooltipRows: [
+                ["Index (2020 = 100)", r.real_gdp_index_mer.toFixed(1)],
+                ["Annual MER growth", `${r.gdp_real_growth_mer_pct > 0 ? "+" : ""}${r.gdp_real_growth_mer_pct}%`],
+                ["Nominal World GDP", `$${r.gdp_nominal_usd_trillions.toFixed(1)}T`],
+              ],
+              note: r.source,
+            })),
+          },
+        ],
+        (v) => v.toFixed(0),
+        false
+      );
+      renderLegend(document.getElementById("legend-world-gdp"), [
+        { label: "Real World GDP Index — PPP (2020=100)", color: cssVar("--c-primary"), kind: "line" },
+        { label: "Real World GDP Index — MER (2020=100)", color: cssVar("--c-secondary"), kind: "line" },
+      ]);
+    }
+
+    // Panel 8: AI Scaling vs. World Economy
+    if (state.macroCompareMode === "pct_gdp") {
+      const first = annual[0];
+      const last = annual[annual.length - 1];
+      document.getElementById("stats-ai-vs-gdp").innerHTML = `
+        <span>2020: <strong>${first.ai_spend_pct_world_gdp.toFixed(3)}%</strong></span>
+        <span>2025: <strong>${annual[annual.length - 2].ai_spend_pct_world_gdp.toFixed(2)}%</strong></span>
+        <span>2026 (H1 ann.): <strong>${last.ai_spend_pct_world_gdp.toFixed(2)}%</strong> ($${last.ai_chip_spend_nominal_billions.toFixed(0)}B)</span>
+      `;
+      renderAiPctGdpChart(document.getElementById("chart-ai-vs-gdp"), annual, isLog);
+      renderLegend(document.getElementById("legend-ai-vs-gdp"), [
+        { label: "Epoch AI chip spend / World Bank GDP (2022–2026*)", color: cssVar("--c-primary"), kind: "square" },
+        { label: "2020–2021 SEC backfill / World Bank GDP", color: cssVar("--c-slate"), kind: "square" },
+      ]);
+    } else {
+      const idxRows = we.indexed_vs_2020;
+      const last = idxRows[idxRows.length - 1];
+      document.getElementById("stats-ai-vs-gdp").innerHTML = `
+        <span>World GDP: <strong>${last.world_real_gdp.toFixed(2)}×</strong></span>
+        <span>Chip $: <strong>${last.ai_chip_spend.toFixed(0)}×</strong></span>
+        <span>Chip H100e: <strong>${last.ai_chip_compute.toFixed(0)}×</strong></span>
+        <span>Frontier FLOP: <strong>${fmtCompact(last.frontier_compute)}×</strong></span>
+      `;
+      renderMultiLineChart(
+        document.getElementById("chart-ai-vs-gdp"),
+        years,
+        [
+          {
+            label: "Frontier Compute",
+            color: cssVar("--c-crimson"),
+            endLabel: (v) => `FLOP ${fmtCompact(v)}×`,
+            points: idxRows.map((r) => ({
+              x: r.year,
+              y: r.frontier_compute,
+              tooltipRows: [["Cumulative vs 2020", `${fmtCompact(r.frontier_compute)}×`]],
+            })),
+          },
+          {
+            label: "AI Chip Compute Shipped",
+            color: cssVar("--c-primary"),
+            endLabel: (v) => `H100e ${fmtCompact(v)}×`,
+            points: idxRows.map((r) => ({
+              x: r.year,
+              y: r.ai_chip_compute,
+              isProj: r.is_projection,
+              tooltipRows: [["Cumulative vs 2020", `${fmtCompact(r.ai_chip_compute)}×`]],
+            })),
+          },
+          {
+            label: "AI Chip Spend (2026 $)",
+            color: cssVar("--c-amber"),
+            endLabel: (v) => `Spend ${v.toFixed(0)}×`,
+            points: idxRows.map((r) => ({
+              x: r.year,
+              y: r.ai_chip_spend,
+              isProj: r.is_projection,
+              tooltipRows: [["Cumulative vs 2020", `${r.ai_chip_spend.toFixed(1)}×`]],
+            })),
+          },
+          {
+            label: "GPU Memory BW",
+            color: cssVar("--c-secondary"),
+            endLabel: (v) => `BW ${v.toFixed(1)}×`,
+            points: idxRows.map((r) => ({
+              x: r.year,
+              y: r.gpu_memory_bw,
+              tooltipRows: [["Cumulative vs 2020", `${r.gpu_memory_bw.toFixed(1)}×`]],
+            })),
+          },
+          {
+            label: "World Real GDP",
+            color: cssVar("--c-slate"),
+            dashed: true,
+            width: 2.4,
+            endLabel: (v) => `GDP ${v.toFixed(2)}×`,
+            points: idxRows.map((r) => ({
+              x: r.year,
+              y: r.world_real_gdp,
+              isProj: r.is_projection,
+              tooltipRows: [["Cumulative vs 2020", `${r.world_real_gdp.toFixed(3)}× (+${((r.world_real_gdp - 1) * 100).toFixed(1)}%)`]],
+            })),
+          },
+        ],
+        (v) => `${fmtCompact(v)}×`,
+        isLog
+      );
+      renderLegend(document.getElementById("legend-ai-vs-gdp"), [
+        { label: "Frontier Compute", color: cssVar("--c-crimson"), kind: "line" },
+        { label: "AI Chip H100e Shipped", color: cssVar("--c-primary"), kind: "line" },
+        { label: "AI Chip Spend (2026 USD)", color: cssVar("--c-amber"), kind: "line" },
+        { label: "GPU Memory BW", color: cssVar("--c-secondary"), kind: "line" },
+        { label: "World Real GDP (MER)", color: cssVar("--c-slate"), kind: "line" },
+      ]);
+    }
   }
 
   // Export panel dataset as CSV
@@ -1070,6 +1584,13 @@
           : DATA.chip_perf_per_dollar.hardware_releases;
     } else if (sectionKey === "gpu_energy_efficiency") rows = DATA.gpu_energy_efficiency.records;
     else if (sectionKey === "gpu_memory_bandwidth") rows = DATA.gpu_memory_bandwidth.records;
+    else if (sectionKey === "world_economy") rows = DATA.world_economy.annual;
+    else if (sectionKey === "ai_vs_gdp") {
+      rows =
+        state.macroCompareMode === "pct_gdp"
+          ? DATA.world_economy.annual
+          : DATA.world_economy.indexed_vs_2020;
+    }
 
     if (!rows.length) return;
     const cols = Object.keys(rows[0]).filter((k) => typeof rows[0][k] !== "object" || rows[0][k] === null);
@@ -1099,6 +1620,8 @@
       "GPU energy efficiency, memory bandwidth & launch price-performance (2020–present)",
       "Quarterly new global AI chip compute shipped & sales-weighted perf/USD (2022–present)",
       "Inflation adjustment of all USD values to constant 2026 dollars",
+      "Annual World Real GDP growth (MER & PPP), per-capita growth & nominal GDP (2020–2025)",
+      "2026 global real GDP projection (+3.1% PPP) extending the macro baseline through 2026",
       "Bridges 2020–2021 quarterly AI chip shipments prior to Epoch AI coverage",
     ];
     const tbody = document.getElementById("sources-tbody");
@@ -1180,6 +1703,7 @@
     }
     bindEvents();
     renderKPIs();
+    renderMacroKPIs();
     renderSources();
     renderAll();
   }

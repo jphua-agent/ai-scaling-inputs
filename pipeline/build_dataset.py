@@ -690,12 +690,240 @@ def build_hardware_datasets(
     return chip_perf_per_dollar, gpu_energy_efficiency, gpu_memory_bandwidth
 
 
+def _load_wb_indicator(filename: str) -> dict[int, float]:
+    path = RAW_DIR / filename
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, list) or len(raw) < 2 or not isinstance(raw[1], list):
+            return {}
+        out: dict[int, float] = {}
+        for item in raw[1]:
+            yr_s = str(item.get("date") or "").strip()
+            val = parse_float(item.get("value"))
+            if yr_s.isdigit() and val is not None:
+                out[int(yr_s)] = val
+        return out
+    except (ValueError, OSError):
+        return {}
+
+
+def build_world_economy_dataset(
+    frontier_compute: dict[str, Any],
+    chip_shipments: dict[str, Any],
+    gpu_memory_bandwidth: dict[str, Any],
+) -> dict[str, Any]:
+    """Build World Economic Growth baseline (World Bank WDI + IMF WEO) & AI-vs-GDP ratios."""
+    curated: dict[int, dict[str, Any]] = {}
+    with open(CURATED_DIR / "world_gdp_fallback.csv", newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            yr = int(row["year"])
+            curated[yr] = {
+                "year": yr,
+                "gdp_real_growth_mer_pct": parse_float(row["gdp_real_growth_mer_pct"]),
+                "gdp_real_growth_ppp_pct": parse_float(row["gdp_real_growth_ppp_pct"]),
+                "gdp_per_capita_growth_pct": parse_float(row["gdp_per_capita_growth_pct"]),
+                "gdp_nominal_usd_trillions": parse_float(row["gdp_nominal_usd_trillions"]),
+                "gdp_const_2015_usd_trillions": parse_float(row["gdp_const_2015_usd_trillions"]),
+                "gdp_ppp_const_2021_intl_trillions": parse_float(
+                    row["gdp_ppp_const_2021_intl_trillions"]
+                ),
+                "is_projection": parse_bool(row["is_projection"]),
+                "source": row["source"].strip(),
+            }
+
+    wb_growth = _load_wb_indicator("wb_gdp_growth.json")
+    wb_pc = _load_wb_indicator("wb_gdp_pc_growth.json")
+    wb_nom = _load_wb_indicator("wb_gdp_nom_usd.json")
+    wb_const = _load_wb_indicator("wb_gdp_const_usd.json")
+    wb_ppp = _load_wb_indicator("wb_gdp_ppp_const.json")
+    live_wb = bool(wb_growth or wb_nom or wb_ppp)
+
+    years = sorted(set(curated.keys()) | set(wb_growth.keys()) | set(wb_nom.keys()))
+    merged: dict[int, dict[str, Any]] = {}
+    for yr in years:
+        base = dict(curated.get(yr, {"year": yr, "is_projection": False, "source": "World Bank WDI (live)"}))
+        if yr in wb_growth:
+            base["gdp_real_growth_mer_pct"] = round(wb_growth[yr], 3)
+            base["is_projection"] = False
+            base["source"] = "World Bank WDI (live)"
+        if yr in wb_pc:
+            base["gdp_per_capita_growth_pct"] = round(wb_pc[yr], 3)
+        if yr in wb_nom:
+            base["gdp_nominal_usd_trillions"] = round(wb_nom[yr] / 1e12, 3)
+        if yr in wb_const:
+            base["gdp_const_2015_usd_trillions"] = round(wb_const[yr] / 1e12, 3)
+        if yr in wb_ppp:
+            base["gdp_ppp_const_2021_intl_trillions"] = round(wb_ppp[yr] / 1e12, 3)
+        merged[yr] = base
+
+    # Compute exact PPP YoY growth from constant 2021 intl-$ when both t and t-1 exist from WB
+    for yr in sorted(merged):
+        if (yr - 1) in wb_ppp and yr in wb_ppp and wb_ppp[yr - 1] > 0:
+            merged[yr]["gdp_real_growth_ppp_pct"] = round(
+                (wb_ppp[yr] / wb_ppp[yr - 1] - 1.0) * 100.0, 2
+            )
+
+    # Aggregate annual AI chip spend (nominal & 2026 USD) and shipped H100e from complete quarters
+    spend_nom_by_yr: dict[int, float] = defaultdict(float)
+    spend_real_by_yr: dict[int, float] = defaultdict(float)
+    h100e_by_yr: dict[int, float] = defaultdict(float)
+    q_count_by_yr: dict[int, int] = defaultdict(int)
+    for q in chip_shipments["quarterly"]:
+        if q["is_incomplete"]:
+            continue
+        yr = int(q["quarter"][:4])
+        spend_nom_by_yr[yr] += q["cost_nominal_usd"]
+        spend_real_by_yr[yr] += q["cost_2026_usd"]
+        h100e_by_yr[yr] += q["h100e_median"]
+        q_count_by_yr[yr] += 1
+
+    # Frontier compute & GPU bandwidth annual max envelope (2020..2026)
+    fc_env_by_yr: dict[int, float] = {}
+    bw_env_by_yr: dict[int, float] = {}
+    for yr in range(MIN_YEAR, BASE_USD_YEAR + 1):
+        fc_vals = [
+            r["compute_flop"]
+            for r in frontier_compute["records"]
+            if r["frontier"] and r["year"] < yr + 1
+        ]
+        if fc_vals:
+            fc_env_by_yr[yr] = max(fc_vals)
+        bw_vals = [
+            r["bw_tbs"]
+            for r in gpu_memory_bandwidth["records"]
+            if r["category"] == "GPU" and not r["sram_only"] and r["year"] < yr + 1
+        ]
+        if bw_vals:
+            bw_env_by_yr[yr] = max(bw_vals)
+
+    # Build 2020+ annual series with cumulative index (2020 = 100) and AI chip spend % of GDP
+    annual: list[dict[str, Any]] = []
+    idx_mer = 100.0
+    idx_ppp = 100.0
+    base_2020_const = merged[MIN_YEAR].get("gdp_const_2015_usd_trillions")
+    base_2020_ppp = merged[MIN_YEAR].get("gdp_ppp_const_2021_intl_trillions")
+
+    for yr in sorted(y for y in merged if y >= MIN_YEAR):
+        row = merged[yr]
+        if yr == MIN_YEAR:
+            idx_mer = 100.0
+            idx_ppp = 100.0
+        else:
+            if base_2020_const and row.get("gdp_const_2015_usd_trillions"):
+                idx_mer = (row["gdp_const_2015_usd_trillions"] / base_2020_const) * 100.0
+            elif row.get("gdp_real_growth_mer_pct") is not None:
+                idx_mer *= 1.0 + row["gdp_real_growth_mer_pct"] / 100.0
+
+            if base_2020_ppp and row.get("gdp_ppp_const_2021_intl_trillions"):
+                idx_ppp = (row["gdp_ppp_const_2021_intl_trillions"] / base_2020_ppp) * 100.0
+            elif row.get("gdp_real_growth_ppp_pct") is not None:
+                idx_ppp *= 1.0 + row["gdp_real_growth_ppp_pct"] / 100.0
+
+        nq = q_count_by_yr.get(yr, 0)
+        annualize_factor = (4.0 / nq) if (0 < nq < 4) else 1.0
+        ai_spend_nom_b = (spend_nom_by_yr[yr] * annualize_factor) / 1e9 if nq > 0 else None
+        ai_spend_real_b = (spend_real_by_yr[yr] * annualize_factor) / 1e9 if nq > 0 else None
+        ai_h100e_yr = (h100e_by_yr[yr] * annualize_factor) if nq > 0 else None
+        nom_gdp_t = row.get("gdp_nominal_usd_trillions")
+        pct_gdp = (
+            round((ai_spend_nom_b / (nom_gdp_t * 1000.0)) * 100.0, 4)
+            if (ai_spend_nom_b is not None and nom_gdp_t and nom_gdp_t > 0)
+            else None
+        )
+
+        annual.append(
+            {
+                "year": yr,
+                "gdp_real_growth_mer_pct": row["gdp_real_growth_mer_pct"],
+                "gdp_real_growth_ppp_pct": row["gdp_real_growth_ppp_pct"],
+                "gdp_per_capita_growth_pct": row["gdp_per_capita_growth_pct"],
+                "real_gdp_index_mer": round(idx_mer, 2),
+                "real_gdp_index_ppp": round(idx_ppp, 2),
+                "gdp_nominal_usd_trillions": nom_gdp_t,
+                "gdp_ppp_const_trillions": row.get("gdp_ppp_const_2021_intl_trillions"),
+                "ai_chip_spend_nominal_billions": round(ai_spend_nom_b, 2)
+                if ai_spend_nom_b is not None
+                else None,
+                "ai_chip_spend_2026_billions": round(ai_spend_real_b, 2)
+                if ai_spend_real_b is not None
+                else None,
+                "ai_chip_h100e_annual": round(ai_h100e_yr, 0) if ai_h100e_yr is not None else None,
+                "ai_spend_pct_world_gdp": pct_gdp,
+                "ai_spend_annualized": 0 < nq < 4,
+                "complete_quarters_used": nq,
+                "is_projection": row["is_projection"],
+                "source": row["source"],
+            }
+        )
+
+    # Indexed scaling comparison (2020 = 1.0x)
+    base_row = annual[0]
+    base_fc = fc_env_by_yr.get(MIN_YEAR)
+    base_bw = bw_env_by_yr.get(MIN_YEAR)
+    base_spend = base_row.get("ai_chip_spend_2026_billions")
+    base_h100e = base_row.get("ai_chip_h100e_annual")
+
+    indexed_vs_2020: list[dict[str, Any]] = []
+    for a in annual:
+        yr = a["year"]
+        indexed_vs_2020.append(
+            {
+                "year": yr,
+                "world_real_gdp": round(a["real_gdp_index_mer"] / 100.0, 3),
+                "gpu_memory_bw": round(bw_env_by_yr[yr] / base_bw, 2)
+                if (base_bw and yr in bw_env_by_yr)
+                else None,
+                "ai_chip_spend": round(a["ai_chip_spend_2026_billions"] / base_spend, 2)
+                if (base_spend and a["ai_chip_spend_2026_billions"])
+                else None,
+                "ai_chip_compute": round(a["ai_chip_h100e_annual"] / base_h100e, 2)
+                if (base_h100e and a["ai_chip_h100e_annual"])
+                else None,
+                "frontier_compute": round(fc_env_by_yr[yr] / base_fc, 2)
+                if (base_fc and yr in fc_env_by_yr)
+                else None,
+                "is_projection": a["is_projection"],
+            }
+        )
+
+    actuals = [a for a in annual if not a["is_projection"]]
+    latest_actual = actuals[-1] if actuals else annual[-1]
+    latest_all = annual[-1]
+    gdp_trend = fit_log_linear_trend(
+        [(float(a["year"]), a["real_gdp_index_mer"]) for a in annual]
+    )
+
+    return {
+        "annual": annual,
+        "indexed_vs_2020": indexed_vs_2020,
+        "trend_real_gdp_mer": gdp_trend,
+        "summary": {
+            "wb_source_mode": "World Bank WDI API (live) + IMF WEO Oct 2026 (2026 est.)"
+            if live_wb
+            else "World Bank WDI + IMF WEO Oct 2026 (curated fallback)",
+            "latest_actual_year": latest_actual["year"],
+            "latest_actual_mer_growth_pct": latest_actual["gdp_real_growth_mer_pct"],
+            "latest_actual_ppp_growth_pct": latest_actual["gdp_real_growth_ppp_pct"],
+            "latest_actual_nominal_gdp_t": latest_actual["gdp_nominal_usd_trillions"],
+            "latest_year": latest_all["year"],
+            "latest_ppp_growth_pct": latest_all["gdp_real_growth_ppp_pct"],
+            "latest_ai_spend_pct_gdp": latest_all["ai_spend_pct_world_gdp"],
+            "cumulative_real_gdp_multiple": indexed_vs_2020[-1]["world_real_gdp"],
+        },
+    }
+
+
 def main() -> int:
     cpi, cpi_source = load_cpi_deflator()
     frontier_compute, frontier_cost = build_models_datasets(cpi)
     chip_shipments = build_chip_shipments_dataset(cpi)
     chip_perf_per_dollar, gpu_energy_efficiency, gpu_memory_bandwidth = build_hardware_datasets(
         cpi, chip_shipments
+    )
+    world_economy = build_world_economy_dataset(
+        frontier_compute, chip_shipments, gpu_memory_bandwidth
     )
 
     payload = {
@@ -727,6 +955,16 @@ def main() -> int:
                     "license": "Public Domain",
                 },
                 {
+                    "name": "World Bank WDI – World GDP (MER, PPP, Per Capita)",
+                    "url": "https://data.worldbank.org/indicator/NY.GDP.MKTP.KD.ZG",
+                    "license": "CC-BY 4.0",
+                },
+                {
+                    "name": "IMF World Economic Outlook (October 2026) – 2026 Projection",
+                    "url": "https://www.imf.org/en/publications/weo",
+                    "license": "IMF Open Data",
+                },
+                {
                     "name": "Curated 2020–2021 NVIDIA Data Center Shipments Backfill",
                     "url": "data/curated/chip_shipments_backfill_2020_2021.csv",
                     "license": "Derived from NVIDIA SEC 10-K/10-Q filings",
@@ -739,6 +977,7 @@ def main() -> int:
         "chip_perf_per_dollar": chip_perf_per_dollar,
         "gpu_energy_efficiency": gpu_energy_efficiency,
         "gpu_memory_bandwidth": gpu_memory_bandwidth,
+        "world_economy": world_economy,
     }
 
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
@@ -790,6 +1029,13 @@ def main() -> int:
         f"Peak: {gpu_memory_bandwidth['summary']['peak_gpu']} "
         f"({gpu_memory_bandwidth['summary']['peak_bw_tbs']} TB/s) | "
         f"GPU Frontier CAGR: +{gpu_memory_bandwidth['trend_gpu_bw']['cagr_pct']}%/yr"
+    )
+    print(
+        f"7. World Economy:      {world_economy['summary']['latest_actual_year']} Real GDP: "
+        f"+{world_economy['summary']['latest_actual_mer_growth_pct']}% MER / "
+        f"+{world_economy['summary']['latest_actual_ppp_growth_pct']}% PPP | "
+        f"2026 Est: +{world_economy['summary']['latest_ppp_growth_pct']}% PPP | "
+        f"AI Chip Spend: {world_economy['summary']['latest_ai_spend_pct_gdp']}% of World GDP"
     )
     return 0
 
