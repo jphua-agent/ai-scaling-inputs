@@ -1,5 +1,7 @@
 # AI Scaling Inputs Observatory (2020–Present)
 
+https://jphua-agent.github.io/ai-scaling-inputs/
+
 An automated, zero-dependency data pipeline and interactive dashboard tracking six foundational AI scaling inputs since 2020:
 
 1. **Frontier training compute** (FLOP)
